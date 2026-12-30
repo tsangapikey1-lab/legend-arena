@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {CARDS,CARD_BY_ID} from '../src/data/cards.js';
 import {BOARD_TILES} from '../src/data/board.js';
-import {createGame,beginTurn,rollDice,useItem,chooseDirection,previewLanding,tollFor,occupy,ownTerritory,payToll,attackTerritory,resolveDefense,finishCombat,resolveQuiz,simulateFullGame,totalCards,cardOf} from '../src/engine/arena.js';
+import {createGame,beginTurn,rollDice,useItem,chooseDirection,previewLanding,tollFor,occupy,ownTerritory,payToll,attackTerritory,resolveDefense,finishCombat,resolveQuiz,simulateFullGame,totalCards,cardOf,aiResolveLanding} from '../src/engine/arena.js';
 import {resolveCombat,computeDamage,effectiveStats,elementMultiplier} from '../src/engine/combat.js';
 
 test('assets: 24 cards + card_back exist',()=>{
@@ -149,4 +149,17 @@ test('ownTerritory swap rejects non-character; full hand supply log',()=>{
   s=chooseDirection(s,1);assert.equal(s.players[0].pos,3);
   assert.ok(s.log.some(l=>l.includes('手牌已滿（6/6），未再抽卡')));
   assert.ok(!s.log.some(l=>l.includes('補給驛站 +120 點並抽')));
+});
+test('regression: aiResolveLanding AI attacks P0 stops at defend, no throw',()=>{
+  let s=createGame({seed:5});
+  s.tiles[1].owner=0;
+  const defUid=Object.values(s.instances).find(x=>x.owner===0&&x.cardId==='c_water_turtle').uid;
+  s.players[0].deck=s.players[0].deck.filter(x=>x!==defUid);s.players[0].hand=s.players[0].hand.filter(x=>x!==defUid);
+  s.tiles[1].guardianUid=defUid;
+  s.current=1;s.players[1].pos=1;s.phase='enemy';
+  giveItem(s,1,'c_fire_fox');
+  assert.doesNotThrow(()=>{s=aiResolveLanding(s);});
+  assert.equal(s.phase,'defend');
+  assert.equal(s.pendingDefense.attackerPi,1);
+  assert.equal(s.pendingDefense.tileIndex,1);
 });

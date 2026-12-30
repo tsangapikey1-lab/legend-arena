@@ -18,13 +18,13 @@ export default function LegendCard({card,size='md',selected,onClick,dim,onPrevie
         <div className="h-[48px] shrink-0 px-1.5 py-1 bg-gradient-to-b from-white to-amber-50 overflow-hidden">
           {card.type==='character'
             ? <div className="flex items-center h-full">
-                <div className="grid grid-cols-2 gap-x-2 text-[11px] font-black tabular-nums text-slate-800 leading-[18px] whitespace-nowrap">
-                  <span>❤️HP {card.hp}</span><span>⚔️ATK {card.atk}</span>
-                  <span>🛡️DEF {card.def}</span><span>🪶SPD {card.spd}</span>
+                <div className="grid grid-cols-2 gap-x-1.5 text-[11px] font-black tabular-nums text-slate-800 leading-[18px] whitespace-nowrap">
+                  <span title="生命值">❤️{card.hp}</span><span title="攻擊力">⚔️{card.atk}</span>
+                  <span title="防禦力">🛡️{card.def}</span><span title="速度">🪶{card.spd}</span>
                 </div>
                 <span className="ml-auto shrink-0 w-[26px] h-[26px] rounded-full grid place-items-center text-white text-[12px] font-black border-2 border-white shadow" style={{background:el.color}} title={el.label}>{el.label}</span>
               </div>
-            : <p className="text-[11px] font-bold leading-snug text-slate-800">{card.effect}</p>}
+            : <p className="text-[10.5px] font-bold leading-[13.5px] text-slate-800">{card.effect}</p>}
         </div>
       </div>
     </button>

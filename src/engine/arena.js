@@ -195,6 +195,7 @@ export function aiResolveLanding(s0){
       const spirit=p.hand.find(u=>cardOf(s,u).type==='spirit')||null;
       const support=p.hand.find(u=>cardOf(s,u).type==='support')||null;
       s=attackTerritory(s,uid,{attackerSpiritUid:spirit,attackerSupportUid:support});
+      if(s.phase==='defend')return s;
       return finishCombat(s);
     }
     return payToll(s);
