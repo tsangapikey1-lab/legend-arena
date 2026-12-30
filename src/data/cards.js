@@ -4,10 +4,10 @@ export const ELEMENTS = {
   wind: { label: '風', color: '#ca8a04', bg: '#fef9c3' },
   forest: { label: '森', color: '#16a34a', bg: '#dcfce7' },
 };
-const c = (id,name,element,stars,hp,atk,def,spd)=>({id,name,type:'character',element,stars,hp,atk,def,spd,img:`/cards/${id}.webp`});
-const s = (id,name,hp,atk,def,spd)=>({id,name,type:'spirit',level:1,stars:1,hp,atk,def,spd,img:`/cards/${id}.webp`,effect:`附身：HP+${hp} ATK+${atk} DEF+${def}${spd?` SPD+${spd}`:''}`});
-const i = (id,name,stars,effect)=>({id,name,type:'item',stars,effect,img:`/cards/${id}.webp`});
-const a = (id,name,stars,effect,mods={})=>({id,name,type:'support',stars,effect,mods,img:`/cards/${id}.webp`});
+const c = (id,name,element,stars,hp,atk,def,spd)=>({id,name,type:'character',element,stars,hp,atk,def,spd,img:`./cards/${id}.webp`});
+const s = (id,name,hp,atk,def,spd)=>({id,name,type:'spirit',level:1,stars:1,hp,atk,def,spd,img:`./cards/${id}.webp`,effect:`附身：HP+${hp} ATK+${atk} DEF+${def}${spd?` SPD+${spd}`:''}`});
+const i = (id,name,stars,effect)=>({id,name,type:'item',stars,effect,img:`./cards/${id}.webp`});
+const a = (id,name,stars,effect,mods={})=>({id,name,type:'support',stars,effect,mods,img:`./cards/${id}.webp`});
 export const CARDS = [
  c('c_fire_fox','烈焰赤狐','fire',2,50,35,10,6),c('c_fire_lion','炎鬃獅王','fire',3,70,45,15,4),c('c_fire_dragon','紅蓮霸龍','fire',5,95,55,20,5),
  c('c_water_otter','浪濤水獺','water',2,55,25,15,6),c('c_water_shark','碧海戰鯊','water',3,75,40,15,5),c('c_water_turtle','蒼穹玄龜','water',4,90,30,25,2),

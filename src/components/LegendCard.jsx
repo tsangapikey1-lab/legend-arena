@@ -34,4 +34,4 @@ export default function LegendCard({card,size='md',selected,onClick,dim,onPrevie
   </div>;
 }
 export function CardBack({size='md'}){const w=size==='sm'?'w-[142px]':size==='lg'?'w-[230px]':'w-[176px]';
-  return <img src="/cards/card_back.webp" alt="卡背" className={`${w} aspect-[3/4] object-cover rounded-xl shadow shrink-0`}/>;}
+  return <img src="./cards/card_back.webp" alt="卡背" className={`${w} aspect-[3/4] object-cover rounded-xl shadow shrink-0`}/>;}
