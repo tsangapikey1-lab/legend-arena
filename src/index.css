@@ -1,0 +1,5 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+body{font-family:"PingFang HK","Microsoft JhengHei",system-ui,sans-serif;}
+@media (prefers-reduced-motion: reduce){*{animation:none!important;transition:none!important;}}
