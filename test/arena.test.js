@@ -163,3 +163,11 @@ test('regression: aiResolveLanding AI attacks P0 stops at defend, no throw',()=>
   assert.equal(s.pendingDefense.attackerPi,1);
   assert.equal(s.pendingDefense.tileIndex,1);
 });
+test('world assets: 10 iso webp exist',()=>{
+  for(const f of ['sky_backdrop','center_citadel','avatar_p0','avatar_p1','avatar_p2','avatar_p3','pawn_p0','pawn_p1','pawn_p2','pawn_p3'])
+    assert.ok(fs.existsSync(new URL(`../public/world/${f}.webp`,import.meta.url)),f);
+});
+test('lastMover/lastPath recorded for pawn hop animation',()=>{
+  let s=createGame({seed:7});s.phase='direction';s.pendingSteps=3;s.current=0;
+  s=chooseDirection(s,1);assert.equal(s.lastMover,0);assert.equal(s.lastPath.length,3);assert.equal(s.lastPath[2],s.players[0].pos);
+});
