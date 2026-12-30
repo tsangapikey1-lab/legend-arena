@@ -19,22 +19,27 @@ const FACE={
 const ICON={start:'⭐',quiz:'❓',supply:'✨'};
 const dia=(cx,cy,w=TILE_W,h=TILE_H)=>`${cx},${cy-h/2} ${cx+w/2},${cy} ${cx},${cy+h/2} ${cx-w/2},${cy}`;
 
-function Tower({cx,cy,color,guardian}){
-  return <g pointerEvents="none">
-    <polygon points={`${cx-13},${cy+8} ${cx+13},${cy+8} ${cx+10},${cy-26} ${cx-10},${cy-26}`} fill="#d6c7a8" stroke="#8a7350" strokeWidth="1.5"/>
+function Tower({cx,cy,color,guardian,level=1}){
+  const lift=level===3?26:level===2?14:0;const gold=level===3;
+  return <g pointerEvents="none" transform={`translate(0,${-lift})`}>
+    {gold&&<ellipse cx={cx} cy={cy+12} rx="30" ry="9" fill="#f5c542" opacity=".55"/>}
+    {level>=2&&<polygon points={`${cx-16},${cy+8} ${cx+16},${cy+8} ${cx+13},${cy-8} ${cx-13},${cy-8}`} fill="#c9b78f" stroke="#8a7350" strokeWidth="1.5"/>}
+    <polygon points={`${cx-13},${cy+8} ${cx+13},${cy+8} ${cx+10},${cy-26} ${cx-10},${cy-26}`} fill={gold?'#f3d98b':'#d6c7a8'} stroke={gold?'#b47b1e':'#8a7350'} strokeWidth="1.5"/>
     <polygon points={`${cx+13},${cy+8} ${cx+10},${cy-26} ${cx+16},${cy-30} ${cx+18},${cy+4}`} fill="#b3a17e" stroke="#8a7350" strokeWidth="1.2"/>
-    {[-11,-4,3,10].map(dx=><rect key={dx} x={cx+dx-2.5} y={cy-34} width="5" height="9" fill="#e7dcc0" stroke="#8a7350"/>)}
+    {[-11,-4,3,10].map(dx=><rect key={dx} x={cx+dx-2.5} y={cy-34} width="5" height="9" fill={gold?'#f5c542':'#e7dcc0'} stroke="#8a7350"/>)}
+    {level>=2&&[-8,0,8].map(dx=><rect key={'b'+dx} x={cx+dx-2.5} y={cy-16} width="5" height="7" fill={gold?'#f5c542':'#e7dcc0'} stroke="#8a7350"/>)}
+    {gold&&<polygon points={`${cx-14},${cy-34} ${cx+14},${cy-34} ${cx},${cy-52}`} fill="#f5c542" stroke="#b47b1e" strokeWidth="1.5"/>}
     <rect x={cx-12} y={cy-27} width="26" height="4" fill="#c9b78f"/>
     <path d={`M${cx-4} ${cy+6} v-9 a4 4 0 0 1 8 0 v9 z`} fill="#4a311e"/>
     <line x1={cx+1} y1={cy-34} x2={cx+1} y2={cy-50} stroke="#5c3a1e" strokeWidth="2"/>
     <polygon points={`${cx+1},${cy-50} ${cx+17},${cy-45} ${cx+1},${cy-40}`} fill={color} stroke="#fff" strokeWidth="0.8"/>
-    <text x={cx} y={cy+17} textAnchor="middle" fontSize="10" fill="#f5c542" stroke="#7c4a03" strokeWidth="0.4">★</text>
+    <text x={cx} y={cy+17} textAnchor="middle" fontSize={level===3?12:10} fontWeight="900" fill="#f5c542" stroke="#7c4a03" strokeWidth="0.4">{'★'.repeat(level)}</text>
     {guardian&&<g>
       <clipPath id={`gclip-${guardian.uid}`}><circle cx={cx+24} cy={cy-18} r="13"/></clipPath>
       <circle cx={cx+24} cy={cy-18} r="14.5" fill="#f5c542" stroke="#7c4a03" strokeWidth="1.5"/>
       <image href={guardian.card.img} x={cx+11} y={cy-31} width="26" height="26" clipPath={`url(#gclip-${guardian.uid})`} preserveAspectRatio="xMidYMid slice"/>
       <rect x={cx+10} y={cy-6} width="30" height="13" rx="6" fill="#fff8e6" stroke="#b47b1e"/>
-      <text x={cx+25} y={cy+4} textAnchor="middle" fontSize="10" fontWeight="900" fill="#7c2d12">❤️{guardian.card.hp}</text>
+      <text x={cx+25} y={cy+4} textAnchor="middle" fontSize="10" fontWeight="900" fill="#7c2d12">❤️{guardian.card.hp+((level||1)>=2?20:0)+((level||1)>=3?20:0)}</text>
     </g>}
   </g>;
 }
@@ -63,7 +68,7 @@ export default function IsoBoard({game,previews=[],onPreview,displayPos,hopPi}){
       <text x={cx} y={cy+(guardian?22:11)} textAnchor="middle" fontSize="12.5" fontWeight="900" fill="#fff" stroke="rgba(0,0,0,.45)" strokeWidth="2.6" paintOrder="stroke" pointerEvents="none">{label}</text>
       {t.index===12&&<g pointerEvents="none"><rect x={cx-34} y={cy-46} width="68" height="17" rx="8" fill="#f59e0b" stroke="#fff" strokeWidth="1.5"/>
         <text x={cx} y={cy-33.5} textAnchor="middle" fontSize="11.5" fontWeight="900" fill="#451a03">🚩 折返點</text></g>}
-      {t.owner!=null&&guardian&&<Tower cx={cx-14} cy={cy-10} color={game.players[t.owner].color} guardian={guardian}/>}
+      {t.owner!=null&&guardian&&<Tower cx={cx-14} cy={cy-10} color={game.players[t.owner].color} guardian={guardian} level={t.level||1}/>}
       {here.map((pi,k)=>{const[qx,qy]=here.length>1?quad[k]:[0,0];const dx=qx+(guardian?10:0),dy=qy+(guardian?8:0);return <g key={pi} pointerEvents="none"
         className={hopPi===pi?'iso-hop':undefined} style={{transformOrigin:`${cx+dx}px ${cy+dy}px`}}>
         <ellipse cx={cx+dx} cy={cy+dy+16} rx="17" ry="5.5" fill="rgba(0,0,0,.35)"/>
