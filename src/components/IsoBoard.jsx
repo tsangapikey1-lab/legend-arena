@@ -20,19 +20,21 @@ const ICON={start:'⭐',quiz:'❓',supply:'✨'};
 const dia=(cx,cy,w=TILE_W,h=TILE_H)=>`${cx},${cy-h/2} ${cx+w/2},${cy} ${cx},${cy+h/2} ${cx-w/2},${cy}`;
 
 function Tower({cx,cy,color,guardian,level=1}){
-  const lift=level===3?26:level===2?14:0;const gold=level===3;
-  return <g pointerEvents="none" transform={`translate(0,${-lift})`}>
+  // Base/glow/stars stay planted on the tile (cy+8/cy+12/cy+17); only the
+  // tower top, crenellations, gold spire and flagpole grow upward by level.
+  const rise=level===3?22:level===2?12:0;const gold=level===3;const top=cy-26-rise;
+  return <g pointerEvents="none">
     {gold&&<ellipse cx={cx} cy={cy+12} rx="30" ry="9" fill="#f5c542" opacity=".55"/>}
     {level>=2&&<polygon points={`${cx-16},${cy+8} ${cx+16},${cy+8} ${cx+13},${cy-8} ${cx-13},${cy-8}`} fill="#c9b78f" stroke="#8a7350" strokeWidth="1.5"/>}
-    <polygon points={`${cx-13},${cy+8} ${cx+13},${cy+8} ${cx+10},${cy-26} ${cx-10},${cy-26}`} fill={gold?'#f3d98b':'#d6c7a8'} stroke={gold?'#b47b1e':'#8a7350'} strokeWidth="1.5"/>
-    <polygon points={`${cx+13},${cy+8} ${cx+10},${cy-26} ${cx+16},${cy-30} ${cx+18},${cy+4}`} fill="#b3a17e" stroke="#8a7350" strokeWidth="1.2"/>
-    {[-11,-4,3,10].map(dx=><rect key={dx} x={cx+dx-2.5} y={cy-34} width="5" height="9" fill={gold?'#f5c542':'#e7dcc0'} stroke="#8a7350"/>)}
+    <polygon points={`${cx-13},${cy+8} ${cx+13},${cy+8} ${cx+10},${top} ${cx-10},${top}`} fill={gold?'#f3d98b':'#d6c7a8'} stroke={gold?'#b47b1e':'#8a7350'} strokeWidth="1.5"/>
+    <polygon points={`${cx+13},${cy+8} ${cx+10},${top} ${cx+16},${top-4} ${cx+18},${cy+4}`} fill="#b3a17e" stroke="#8a7350" strokeWidth="1.2"/>
+    {[-11,-4,3,10].map(dx=><rect key={dx} x={cx+dx-2.5} y={top-8} width="5" height="9" fill={gold?'#f5c542':'#e7dcc0'} stroke="#8a7350"/>)}
     {level>=2&&[-8,0,8].map(dx=><rect key={'b'+dx} x={cx+dx-2.5} y={cy-16} width="5" height="7" fill={gold?'#f5c542':'#e7dcc0'} stroke="#8a7350"/>)}
-    {gold&&<polygon points={`${cx-14},${cy-34} ${cx+14},${cy-34} ${cx},${cy-52}`} fill="#f5c542" stroke="#b47b1e" strokeWidth="1.5"/>}
-    <rect x={cx-12} y={cy-27} width="26" height="4" fill="#c9b78f"/>
+    {gold&&<polygon points={`${cx-14},${top-8} ${cx+14},${top-8} ${cx},${top-26}`} fill="#f5c542" stroke="#b47b1e" strokeWidth="1.5"/>}
+    <rect x={cx-12} y={top-1} width="26" height="4" fill="#c9b78f"/>
     <path d={`M${cx-4} ${cy+6} v-9 a4 4 0 0 1 8 0 v9 z`} fill="#4a311e"/>
-    <line x1={cx+1} y1={cy-34} x2={cx+1} y2={cy-50} stroke="#5c3a1e" strokeWidth="2"/>
-    <polygon points={`${cx+1},${cy-50} ${cx+17},${cy-45} ${cx+1},${cy-40}`} fill={color} stroke="#fff" strokeWidth="0.8"/>
+    <line x1={cx+1} y1={top-8} x2={cx+1} y2={top-24} stroke="#5c3a1e" strokeWidth="2"/>
+    <polygon points={`${cx+1},${top-24} ${cx+17},${top-19} ${cx+1},${top-14}`} fill={color} stroke="#fff" strokeWidth="0.8"/>
     <text x={cx} y={cy+17} textAnchor="middle" fontSize={level===3?12:10} fontWeight="900" fill="#f5c542" stroke="#7c4a03" strokeWidth="0.4">{'★'.repeat(level)}</text>
     {guardian&&<g>
       <clipPath id={`gclip-${guardian.uid}`}><circle cx={cx+24} cy={cy-18} r="13"/></clipPath>

@@ -22,6 +22,7 @@ export function startBgm(){
 function schedule(){
   if(!ctx)return;
   const spb=60/BGM_BPM[mode]/2; // eighth notes
+  if(nextTime<ctx.currentTime-0.1)nextTime=ctx.currentTime+0.05;
   while(nextTime<ctx.currentTime+0.25){
     const seq=MELODY[mode];const freq=NOTES[seq[step%seq.length]];
     const o=ctx.createOscillator(),g=ctx.createGain();

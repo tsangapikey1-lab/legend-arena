@@ -239,7 +239,7 @@ function CardPreview({card,onClose}){
         {el&&<div>屬性：<span className="inline-grid place-items-center w-[26px] h-[26px] rounded-full text-white font-black align-middle" style={{background:el.color}}>{el.label}</span></div>}
         {card.type==='character'
           ?<><div className="tabular-nums">❤️ HP {card.hp}<br/>⚔️ ATK {card.atk}<br/>🛡️ DEF {card.def}<br/>🪶 SPD {card.spd}</div>
-            {card.passive&&<p className="bg-violet-100 border border-violet-300 rounded-xl px-2 py-1.5">⚡ 絕技【{card.passive.name}】：{card.passive.desc}</p>}</>
+            {card.passive&&<p className="bg-violet-100 border border-violet-300 rounded-xl px-2 py-1.5">⚡ 絕技【{card.passive.name}】：{card.passive.fullDesc||card.passive.desc}</p>}</>
           :<p className="leading-snug">{card.effect}</p>}
         <button className="mt-2 w-full py-2 rounded-xl rpg-btn" onClick={onClose}>關閉</button>
       </div>

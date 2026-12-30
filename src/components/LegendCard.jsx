@@ -15,7 +15,7 @@ export default function LegendCard({card,size='md',selected,onClick,dim,onPrevie
           <span className="ml-auto text-[11px] font-black text-amber-300 shrink-0">{star}</span>
         </div>
         <img src={card.img} alt={card.name} className="w-full aspect-[4/3] object-cover block shrink-0"/>
-        <div className={`${card.type==='character'?'h-[66px]':'h-[48px]'} shrink-0 px-1.5 py-1 bg-gradient-to-b from-white to-amber-50 overflow-hidden`}>
+        <div className={`h-[62px] shrink-0 px-1.5 py-1 bg-gradient-to-b from-white to-amber-50 overflow-hidden`}>
           {card.type==='character'
             ? <div className="flex flex-col h-full">
                 <div className="flex items-center">
