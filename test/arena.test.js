@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {CARDS,CARD_BY_ID} from '../src/data/cards.js';
 import {BOARD_TILES} from '../src/data/board.js';
-import {createGame,beginTurn,rollDice,useItem,chooseDirection,previewLanding,tollFor,occupy,payToll,attackTerritory,finishCombat,resolveQuiz,simulateFullGame,totalCards,cardOf} from '../src/engine/arena.js';
+import {createGame,beginTurn,rollDice,useItem,chooseDirection,previewLanding,tollFor,occupy,ownTerritory,payToll,attackTerritory,resolveDefense,finishCombat,resolveQuiz,simulateFullGame,totalCards,cardOf} from '../src/engine/arena.js';
 import {resolveCombat,computeDamage,effectiveStats,elementMultiplier} from '../src/engine/combat.js';
 
 test('assets: 24 cards + card_back exist',()=>{
@@ -23,7 +23,7 @@ test('start: 2000 points, 5 hand, 30 deck total',()=>{
   for(let i=0;i<4;i++){assert.equal(s.players[i].points,2000);assert.equal(s.players[i].hand.length,5);assert.equal(totalCards(s,i),30);}
 });
 test('direction preview + pass start +200 both ways',()=>{
-  let s=createGame({seed:3});s.players[0].pos=22;
+  let s=createGame({seed:3});s.players[0].pos=22;s.players[0].checkpointCleared=true;
   const cw=previewLanding(s,0,3,1);assert.equal(cw.pos,1);assert.equal(cw.passStart,true);
   const ccw=previewLanding(s,0,3,-1);assert.equal(ccw.pos,19);assert.equal(ccw.passStart,false);
   s.phase='direction';s.pendingSteps=3;const before=s.players[0].points;
@@ -68,10 +68,15 @@ test('occupy +50 and card conservation; attack returns used cards to deck',()=>{
   s.tiles[1].owner=1;const defUid=Object.values(s.instances).find(x=>x.owner===1&&x.cardId==='c_forest_mantis').uid;
   s.players[1].deck=s.players[1].deck.filter(x=>x!==defUid);s.players[1].hand=s.players[1].hand.filter(x=>x!==defUid);s.tiles[1].guardianUid=defUid;
   const atkUid=giveItem(s,0,'c_fire_dragon');const supUid=giveItem(s,0,'a_fury_potion');
+  const ptsBefore=s.players[0].points;
   s=attackTerritory(s,atkUid,{attackerSupportUid:supUid});
-  assert.equal(s.lastCombat.winner,'attacker');assert.equal(s.tiles[1].owner,0);
+  assert.equal(s.lastCombat.winner,'attacker');
+  assert.equal(s.tiles[1].owner,1,'P0 combat not applied before finishCombat');
+  assert.equal(s.players[0].points,ptsBefore,'no score spoiler before continue');
+  s=finishCombat(s);
+  assert.equal(s.tiles[1].owner,0);
   assert.ok(s.players[0].deck.includes(supUid));assert.ok(s.players[1].deck.includes(defUid));
-  s=finishCombat(s);for(let i=0;i<4;i++)assert.equal(totalCards(s,i),30);
+  for(let i=0;i<4;i++)assert.equal(totalCards(s,i),30);
 });
 test('20 seeds full 4-AI 12-round games finish, cards conserved, no NaN',()=>{
   for(let seed=1;seed<=20;seed++){
@@ -83,3 +88,65 @@ test('20 seeds full 4-AI 12-round games finish, cards conserved, no NaN',()=>{
   }
 });
 test('8-round game finishes',()=>{const s=simulateFullGame(99,8);assert.equal(s.finished,true);});
+
+test('item limit: mud trap then second item throws',()=>{
+  let s=createGame({seed:11});
+  const trap=giveItem(s,0,'i_mud_trap');const boots=giveItem(s,0,'i_speed_boots');
+  s=useItem(s,trap,{target:1});assert.equal(s.itemUsedThisTurn,true);
+  assert.throws(()=>useItem(s,boots),/已使用道具/);
+});
+test('checkpoint: no +200 without tile12, +200 after, whistle always',()=>{
+  let s=createGame({seed:3});s.players[0].pos=0;s.phase='direction';s.pendingSteps=1;
+  s=chooseDirection(s,1); // to tile1 territory -> occupy phase, no start bonus yet
+  // walk back over start without checkpoint
+  s=createGame({seed:3});s.players[0].pos=1;s.phase='direction';s.pendingSteps=1;
+  const before=s.players[0].points;s=chooseDirection(s,-1);
+  assert.equal(s.players[0].pos,0);assert.equal(s.players[0].points,before);
+  assert.equal(s.players[0].checkpointCleared,false);
+  // pass tile12 then start
+  s=createGame({seed:3});s.players[0].pos=11;s.phase='direction';s.pendingSteps=1;
+  s=chooseDirection(s,1);assert.equal(s.players[0].pos,12);assert.equal(s.players[0].checkpointCleared,true);
+  s.phase='direction';s.pendingSteps=12;s.current=0;const b2=s.players[0].points;
+  s=chooseDirection(s,1);assert.equal(s.players[0].pos,0);assert.ok(s.players[0].points>=b2+200);
+  assert.equal(s.players[0].checkpointCleared,false);
+  // whistle without checkpoint
+  s=createGame({seed:11});s.players[0].pos=9;s.players[0].checkpointCleared=false;
+  const b3=s.players[0].points;const uid=giveItem(s,0,'i_eagle_whistle');s=useItem(s,uid);
+  assert.ok(s.players[0].points>=b3+200);assert.equal(s.players[0].checkpointCleared,false);
+});
+test('AI attacks P0: defend phase, resolveDefense with spirit/support, conserved',()=>{
+  let s=createGame({seed:5});
+  // P0 owns tile1 with guardian
+  s.tiles[1].owner=0;
+  const defUid=Object.values(s.instances).find(x=>x.owner===0&&x.cardId==='c_water_turtle').uid;
+  s.players[0].deck=s.players[0].deck.filter(x=>x!==defUid);s.players[0].hand=s.players[0].hand.filter(x=>x!==defUid);
+  s.tiles[1].guardianUid=defUid;
+  const spiritUid=giveItem(s,0,'s_aqua_sylph');const supportUid=giveItem(s,0,'a_iron_shield');
+  // AI P1 lands on tile1 and attacks
+  s.current=1;s.players[1].pos=1;s.phase='enemy';
+  const atkUid=giveItem(s,1,'c_fire_fox');
+  const ownerBefore=s.tiles[1].owner;
+  s=attackTerritory(s,atkUid);
+  assert.equal(s.phase,'defend');assert.equal(s.pendingDefense.attackerPi,1);
+  assert.equal(s.pendingDefense.attackerUid,atkUid);assert.equal(s.pendingDefense.tileIndex,1);
+  assert.equal(s.tiles[1].owner,ownerBefore);
+  s=resolveDefense(s,{defenderSpiritUid:spiritUid,defenderSupportUid:supportUid});
+  assert.equal(s.phase,'combatDone');assert.ok(s.lastCombat.log.length>=1);
+  assert.equal(s.lastCombat.defenderSpiritUid,spiritUid);
+  assert.equal(s.tiles[1].owner,ownerBefore,'not applied before finishCombat');
+  s=finishCombat(s);
+  for(let i=0;i<4;i++)assert.equal(totalCards(s,i),30,`p${i}`);
+});
+test('ownTerritory swap rejects non-character; full hand supply log',()=>{
+  let s=createGame({seed:5});s.players[0].pos=1;s.phase='own';s.tiles[1].owner=0;
+  const g=Object.values(s.instances).find(x=>x.owner===0&&x.cardId==='c_fire_fox').uid;
+  s.players[0].deck=s.players[0].deck.filter(x=>x!==g);s.players[0].hand=s.players[0].hand.filter(x=>x!==g);s.tiles[1].guardianUid=g;
+  const itemUid=giveItem(s,0,'i_speed_boots');
+  assert.throws(()=>ownTerritory(s,'swap',itemUid),/character/);
+  // supply with full hand
+  s=createGame({seed:5});while(s.players[0].hand.length<6)s.players[0].hand.push(s.players[0].deck.shift());
+  s.players[0].pos=2;s.phase='direction';s.pendingSteps=1;s.current=0;
+  s=chooseDirection(s,1);assert.equal(s.players[0].pos,3);
+  assert.ok(s.log.some(l=>l.includes('手牌已滿（6/6），未再抽卡')));
+  assert.ok(!s.log.some(l=>l.includes('補給驛站 +120 點並抽')));
+});
