@@ -9,4 +9,4 @@ export function playTone(freq=660,dur=0.09,type='square',vol=0.05){
     g.gain.setValueAtTime(vol,ctx.currentTime);g.gain.exponentialRampToValueAtTime(0.001,ctx.currentTime+dur);
     o.connect(g).connect(ctx.destination);o.start();o.stop(ctx.currentTime+dur);}catch{}
 }
-export const sfx={click:()=>playTone(660,.06),dice:()=>playTone(440,.12,'triangle'),coin:()=>{playTone(880,.08);setTimeout(()=>playTone(1320,.1),60);},hit:()=>playTone(160,.15,'sawtooth',.07),win:()=>{playTone(784,.12);setTimeout(()=>playTone(1047,.18),110);}};
+export const sfx={click:()=>playTone(660,.06),dice:()=>playTone(440,.12,'triangle'),coin:()=>{playTone(880,.08);setTimeout(()=>playTone(1320,.1),60);},hit:()=>playTone(160,.15,'sawtooth',.07),win:()=>{playTone(784,.12);setTimeout(()=>playTone(1047,.18),110);},step:()=>playTone(980,.045,'triangle',.035)};

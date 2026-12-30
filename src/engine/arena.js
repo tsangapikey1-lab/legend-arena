@@ -14,7 +14,7 @@ export const PLAYER_DEFS=[
  {name:'智將阿欣',style:'tactician',isAI:true,color:'#9333ea'},
 ];
 export function createGame({seed=1,totalRounds=12,allAI=false,playerName='冒險者'}={}){
-  const state={seed,rngState:seed>>>0||1,totalRounds,round:1,current:0,phase:'item',pendingSteps:null,pendingTile:null,lastRoll:null,lastPath:[],lastCombat:null,pendingDefense:null,combatSeq:0,itemUsedThisTurn:false,log:[],finished:false,standings:null,instances:{},tiles:clone(BOARD_TILES),players:[]};
+  const state={seed,rngState:seed>>>0||1,totalRounds,round:1,current:0,phase:'item',pendingSteps:null,pendingTile:null,lastRoll:null,lastPath:[],lastMover:null,lastCombat:null,pendingDefense:null,combatSeq:0,itemUsedThisTurn:false,log:[],finished:false,standings:null,instances:{},tiles:clone(BOARD_TILES),players:[]};
   PLAYER_DEFS.forEach((d,pi)=>{
     const uids=DECK_RECIPE.map((cardId,k)=>{const uid=`p${pi}-${k}-${cardId}`;state.instances[uid]={uid,cardId,owner:pi};return uid;});
     shuffle(state,uids);
@@ -47,14 +47,14 @@ export function useItem(s0,uid,{steps=null,target=null}={}){
   if(card.id==='i_speed_boots'){const roll=1+ri(s,6);s.lastRoll=roll;s.pendingSteps=roll*2;s.phase='direction';s.log.push(`${p.name} 用疾風快靴：${roll}×2=${roll*2} 步。`);}
   else if(card.id==='i_wind_compass'){const n=Math.min(6,Math.max(1,steps||1));s.lastRoll=n;s.pendingSteps=n;s.phase='direction';s.log.push(`${p.name} 用精準風向儀：自選 ${n} 步。`);}
   else if(card.id==='i_mud_trap'){const t=target??((pi+1)%4);s.players[t].skipNext=true;s.log.push(`${p.name} 對 ${s.players[t].name} 放泥濘陷阱。`);returnToDeck(s,uid);return s;}
-  else if(card.id==='i_eagle_whistle'){p.pos=0;p.points+=200;p.checkpointCleared=false;const drew=drawCard(s,pi);s.lastPath=[0];s.log.push(drew?`${p.name} 飛鷹召還返起點 +200 點並抽 1 張卡。`:`${p.name} 飛鷹召還返起點 +200 點，手牌已滿（6/6），未再抽卡。`);returnToDeck(s,uid);return endTurn(s);}
+  else if(card.id==='i_eagle_whistle'){p.pos=0;p.points+=200;p.checkpointCleared=false;const drew=drawCard(s,pi);s.lastPath=[0];s.lastMover=pi;s.log.push(drew?`${p.name} 飛鷹召還返起點 +200 點並抽 1 張卡。`:`${p.name} 飛鷹召還返起點 +200 點，手牌已滿（6/6），未再抽卡。`);returnToDeck(s,uid);return endTurn(s);}
   returnToDeck(s,uid);return s;
 }
 export function chooseDirection(s0,dir){
   const s=clone(s0),pi=s.current,p=s.players[pi];
   if(s.phase!=='direction')throw new Error('not direction phase');
   const prev=previewLanding(s,pi,s.pendingSteps,dir);
-  p.pos=prev.pos;s.lastPath=prev.path;p.checkpointCleared=prev.checkpointCleared;
+  p.pos=prev.pos;s.lastPath=prev.path;s.lastMover=pi;p.checkpointCleared=prev.checkpointCleared;
   if(prev.passesCheckpoint)s.log.push(`${p.name} 經過 🚩 折返點，折返旗已啟動。`);
   if(prev.passStart){p.points+=200;s.log.push(`${p.name} 經過起點 +200 點。`);}
   else if(prev.passesStart)s.log.push(`${p.name} 未過折返點，經過起點不派 +200。`);
