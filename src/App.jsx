@@ -103,7 +103,7 @@ export default function App(){
   const previews=game.phase==='direction'&&myTurn&&!anim?[1,-1].map(d=>previewLanding(game,0,game.pendingSteps,d)):[];
   const selCard=sel?cardOf(game,sel):null;
   const displayPos=game.players.map((p,i)=>anim&&anim.pi===i?anim.pos:p.pos);
-  const needChoice=!anim&&(game.finished||game.phase==='defend'||(myTurn&&['item','direction','occupy','own','enemy'].includes(game.phase)));
+  const needChoice=!anim&&(game.finished||game.phase==='defend'||(myTurn&&((game.phase==='item'&&selCard?.type==='item')||['direction','occupy','own','enemy'].includes(game.phase))));
 
   const actionPanel=game.finished?<div className="text-center"><h2 className="font-black text-2xl">👑 傳說之王：{game.standings[0].name}</h2>
       <div className="mt-2 space-y-1">{game.standings.map((r,i)=><div key={r.player} className="flex justify-between gap-3 font-bold bg-white/70 rounded px-3 py-1 text-xs sm:text-sm"><span>{i+1}. {r.name}</span><span>點數 {r.points} + 領地 {r.lands} 格（{r.landScore}）· 勝場 {r.wins} = <b>{r.total}</b></span></div>)}</div>
@@ -114,7 +114,7 @@ export default function App(){
         <div className="flex gap-2 mt-2 flex-wrap"><button className="rpg-btn px-5 py-2" onClick={()=>act(g=>resolveDefense(g,{defenderSpiritUid:spirit,defenderSupportUid:support}),sfx.hit)}>🛡️ 迎戰！</button>
         <button className="rpg-btn-wood px-4 py-2" onClick={()=>act(g=>resolveDefense(g,{}),sfx.hit)}>不加卡迎戰</button></div></div>
     :!myTurn?<p className="font-black">⏳ {game.players[game.current].name} 行動中…</p>
-    :game.phase==='item'?<div><b>🎲 你嘅回合：可用 1 張道具，或撳右下大骰仔擲骰</b>
+    :game.phase==='item'?<div><b>🎲 你嘅回合：可用 1 張道具，或撳金色大骰仔擲骰</b>
         <div className="flex flex-wrap gap-2 mt-2 items-center">
           <button className="rpg-btn px-5 py-2" onClick={doRoll}>🎲 擲骰 1–6</button>
           {game.itemUsedThisTurn?<span className="font-black text-violet-800">本回合已使用道具，請擲骰</span>:selCard?.type==='item'&&<>{selCard.id==='i_wind_compass'&&<span className="font-bold">步數 <input type="number" min="1" max="6" value={compass} onChange={e=>setCompass(+e.target.value)} className="w-14 border-2 border-[#b47b1e] rounded px-1 bg-white/80"/></span>}
@@ -145,11 +145,11 @@ export default function App(){
       <span className="hidden md:inline text-xs font-black bg-black/25 rounded-full px-2 py-0.5">🔥&gt;🌿&gt;💨&gt;💧&gt;🔥</span>
       <span className="hidden sm:inline text-xs font-bold truncate">{game.finished?'對局結束':game.phase==='defend'?'⚔️ 敵人攻城！':`輪到 ${game.players[game.current].name}`}</span>
       <div className="ml-auto flex gap-1 text-xs sm:text-sm shrink-0">
-        <button className="rpg-btn-wood px-2 py-0.5" onClick={()=>setSpeed(speed===1?2:1)}>AI {speed}×</button>
-        <button className="rpg-btn-wood px-2 py-0.5" onClick={()=>{const m=!mutedUi;setMutedUi(m);setMuted(m);}}>{mutedUi?'🔇':'🔊'}</button>
-        <button className="rpg-btn-wood px-2 py-0.5" onClick={()=>setLogOpen(!logOpen)}>📜 戰報</button>
-        <button className="rpg-btn-wood px-2 py-0.5" onClick={()=>setRules(true)}>❓ 規則</button>
-        <button className="rpg-btn-wood px-2 py-0.5" onClick={()=>setScreen('lobby')}>大廳</button>
+        <button className="rpg-btn-wood px-1.5 sm:px-2 py-0.5" onClick={()=>setSpeed(speed===1?2:1)}>AI {speed}×</button>
+        <button className="rpg-btn-wood px-1.5 sm:px-2 py-0.5" aria-label={mutedUi?'取消靜音':'靜音'} onClick={()=>{const m=!mutedUi;setMutedUi(m);setMuted(m);}}>{mutedUi?'🔇':'🔊'}</button>
+        <button className="rpg-btn-wood px-1.5 sm:px-2 py-0.5" aria-label="戰報" onClick={()=>setLogOpen(!logOpen)}>📜<span className="hidden sm:inline"> 戰報</span></button>
+        <button className="rpg-btn-wood px-1.5 sm:px-2 py-0.5" aria-label="規則" onClick={()=>setRules(true)}>❓<span className="hidden sm:inline"> 規則</span></button>
+        <button className="rpg-btn-wood px-1.5 sm:px-2 py-0.5" aria-label="大廳" onClick={()=>setScreen('lobby')}>🏠<span className="hidden sm:inline"> 大廳</span></button>
       </div>
     </header>
 
@@ -160,14 +160,14 @@ export default function App(){
 
     <main className="relative flex-1 min-h-0">
       {/* latest action banner */}
-      <div className="absolute top-1.5 left-1/2 -translate-x-1/2 z-30 rpg-parchment rounded-full px-3 py-1 text-xs sm:text-sm font-black max-w-[92%] truncate pointer-events-none">{game.log[game.log.length-1]}</div>
+      <div className="absolute top-1.5 left-1/2 -translate-x-1/2 z-30 rpg-parchment rounded-full px-3 py-1 text-xs sm:text-sm font-black max-w-[92%] truncate pointer-events-none">{myTurn&&game.phase==='item'&&selCard?.type!=='item'&&!anim?'🎲 撳金色大骰仔擲骰，或點下方手牌使用道具卡':game.log[game.log.length-1]}</div>
       {/* desktop corner HUDs */}
       <PlayerHud game={game} i={0} className="hidden lg:flex absolute top-2 left-2 z-20 w-[215px]"/>
       <PlayerHud game={game} i={1} className="hidden lg:flex absolute top-2 right-2 z-20 w-[215px]"/>
       <PlayerHud game={game} i={2} className="hidden lg:flex absolute bottom-2 left-2 z-20 w-[215px]"/>
       <PlayerHud game={game} i={3} className="hidden lg:flex absolute bottom-2 right-2 z-20 w-[215px]"/>
       {/* board */}
-      <div className="absolute inset-0 lg:bottom-[118px] bottom-[104px] flex items-center justify-center px-1">
+      <div className="absolute left-0 right-0 top-[36px] bottom-[210px] lg:top-[22px] lg:bottom-[142px] flex items-center justify-center px-1">
         <div className="h-full w-full max-w-[1180px]">
           <IsoBoard game={game} previews={previews} displayPos={displayPos} hopPi={anim?.pi}
             onPreview={p=>act(g=>chooseDirection(g,p.dir),sfx.coin)}/>
@@ -175,19 +175,19 @@ export default function App(){
       </div>
       {/* dice button */}
       <button type="button" disabled={!myTurn||game.phase!=='item'||!!anim} onClick={doRoll} aria-label="擲骰"
-        className={`absolute z-30 right-2 lg:right-6 max-lg:top-10 lg:bottom-[210px] w-[104px] h-[104px] rounded-full rpg-wood grid place-items-center ${myTurn&&game.phase==='item'&&!anim?'gold-pulse':''} disabled:opacity-80`}>
+        className={`absolute z-30 right-2 lg:right-6 max-lg:top-8 max-lg:right-2 lg:bottom-[210px] w-[84px] h-[84px] lg:w-[104px] lg:h-[104px] rounded-full rpg-wood grid place-items-center ${myTurn&&game.phase==='item'&&!anim?'gold-pulse':''} disabled:opacity-80`}>
         <Dice3D value={game.lastRoll||1} rolling={rolling} steps={game.phase==='direction'?game.pendingSteps:null}/>
         <span className="absolute -bottom-1 text-[11px] font-black text-amber-300">{myTurn&&game.phase==='item'?'🎲 擲骰':game.lastRoll?`${game.lastRoll} 點`:'🎲'}</span>
       </button>
       {/* situational action ribbon */}
-      {needChoice&&<div className="absolute z-30 left-1/2 -translate-x-1/2 bottom-[196px] lg:bottom-[150px] w-[min(640px,94vw)] rpg-parchment rounded-2xl px-3.5 py-2.5 max-h-[38dvh] overflow-y-auto thin-scroll">{actionPanel}</div>}
+      {needChoice&&<div className="absolute z-30 left-1/2 -translate-x-1/2 bottom-[196px] lg:bottom-[158px] w-[min(640px,94vw)] rpg-parchment rounded-2xl px-3 py-2 max-h-[38dvh] overflow-y-auto thin-scroll">{actionPanel}</div>}
       {/* fan hand */}
       <div className="absolute z-20 bottom-0 left-1/2 -translate-x-1/2 w-full lg:w-auto max-w-full">
         <div className="text-center text-[11px] font-black text-white drop-shadow-[0_1px_2px_rgba(0,0,0,.8)]">🃏 手牌 {me.hand.length}/6 · 牌庫 {me.deck.length}</div>
-        <div className="flex lg:justify-center gap-2 lg:gap-0 overflow-x-auto lg:overflow-visible thin-scroll px-2 pb-1 pt-7 -mt-5">
+        <div className="flex lg:justify-center gap-2 lg:gap-0 overflow-x-auto lg:overflow-visible thin-scroll px-3 lg:px-2 pb-2 pt-1 lg:pt-7 lg:-mt-5">
           {handCards.map(({uid,card},idx)=>{
-            const mid=(handCards.length-1)/2;const rot=(idx-mid)*4;const lift=Math.abs(idx-mid)*5;
-            return <div key={uid} className="fan-card shrink-0 lg:-ml-4 first:lg:ml-0" style={{transform:`rotate(${rot}deg) translateY(${lift}px)`}}>
+            const mid=(handCards.length-1)/2;const rot=(idx-mid)*2.5;const lift=Math.abs(idx-mid)*3;
+            return <div key={uid} className="fan-card shrink-0 lg:-ml-1 first:lg:ml-0" style={{'--fan-rot':`${rot}deg`,'--fan-lift':`${lift}px`}}>
               <div className="w-[104px] h-[136px] lg:w-[118px] lg:h-[154px] relative">
                 <div className="absolute top-0 left-0 origin-top-left scale-[0.73] lg:scale-[0.83]">
                   <LegendCard card={card} size="sm" onPreview={setPreview}

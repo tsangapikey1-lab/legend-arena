@@ -24,6 +24,6 @@ body{font-family:"PingFang HK","Microsoft JhengHei",system-ui,sans-serif;}
 .dice-rolling{animation:diceRoll .42s ease-out;}
 .dice-sparkles{position:absolute;top:-16px;font-size:14px;animation:isoRing .3s ease-in-out infinite alternate;pointer-events:none;}
 .fan-card{transition:transform .18s ease;transform-origin:50% 110%;}
-.fan-card:hover,.fan-card:focus-within{transform:rotate(0deg) translateY(-26px) scale(1.12)!important;z-index:30;position:relative;}
+@media (min-width:1024px){.fan-card{transform:rotate(var(--fan-rot,0deg)) translateY(var(--fan-lift,0px));}.fan-card:hover,.fan-card:focus-within{transform:rotate(0deg) translateY(-26px) scale(1.12)!important;z-index:30;position:relative;}}
 .thin-scroll::-webkit-scrollbar{height:6px;width:6px;} .thin-scroll::-webkit-scrollbar-thumb{background:#b47b1e;border-radius:3px;}
 @media (prefers-reduced-motion: reduce){*{animation:none!important;transition:none!important;}}

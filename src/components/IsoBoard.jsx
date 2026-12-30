@@ -63,8 +63,8 @@ export default function IsoBoard({game,previews=[],onPreview,displayPos,hopPi}){
       <text x={cx} y={cy+(guardian?22:11)} textAnchor="middle" fontSize="12.5" fontWeight="900" fill="#fff" stroke="rgba(0,0,0,.45)" strokeWidth="2.6" paintOrder="stroke" pointerEvents="none">{label}</text>
       {t.index===12&&<g pointerEvents="none"><rect x={cx-34} y={cy-46} width="68" height="17" rx="8" fill="#f59e0b" stroke="#fff" strokeWidth="1.5"/>
         <text x={cx} y={cy-33.5} textAnchor="middle" fontSize="11.5" fontWeight="900" fill="#451a03">🚩 折返點</text></g>}
-      {t.owner!=null&&guardian&&<Tower cx={cx-8} cy={cy-8} color={game.players[t.owner].color} guardian={guardian}/>}
-      {here.map((pi,k)=>{const[dx,dy]=here.length>1?quad[k]:[0,0];return <g key={pi} pointerEvents="none"
+      {t.owner!=null&&guardian&&<Tower cx={cx-14} cy={cy-10} color={game.players[t.owner].color} guardian={guardian}/>}
+      {here.map((pi,k)=>{const[qx,qy]=here.length>1?quad[k]:[0,0];const dx=qx+(guardian?10:0),dy=qy+(guardian?8:0);return <g key={pi} pointerEvents="none"
         className={hopPi===pi?'iso-hop':undefined} style={{transformOrigin:`${cx+dx}px ${cy+dy}px`}}>
         <ellipse cx={cx+dx} cy={cy+dy+16} rx="17" ry="5.5" fill="rgba(0,0,0,.35)"/>
         <image href={`./world/pawn_p${pi}.webp`} x={cx+dx-24} y={cy+dy-46} width="48" height="48"/>
@@ -88,12 +88,16 @@ export default function IsoBoard({game,previews=[],onPreview,displayPos,hopPi}){
     <ellipse cx="300" cy="624" rx="150" ry="14" fill="rgba(255,255,255,.45)"/>
     <ellipse cx="710" cy="626" rx="170" ry="15" fill="rgba(255,255,255,.45)"/>
     {[[150,520],[855,505],[215,575],[790,568]].map(([x,y],i)=><polygon key={i} points={`${x},${y-16} ${x+10},${y} ${x},${y+18} ${x-10},${y}`} fill="#7dd3fc" opacity=".85" stroke="#e0f2fe"/>)}
-    {/* floating island foundation */}
-    <polygon points="118,330 500,140 882,330 760,470 500,600 240,470" fill="url(#rockWall)"/>
-    <polygon points="240,470 500,600 500,640 330,540" fill="#4a311e" opacity=".75"/>
-    <polygon points="760,470 500,600 500,640 675,538" fill="#6b482e" opacity=".8"/>
+    {/* floating island foundation: jagged hand-cut rock strata */}
+    <polygon points="118,330 500,140 882,330 828,386 792,382 760,470 706,458 668,522 596,548 548,596 500,640 452,596 404,548 332,522 294,458 240,470 208,382 172,386" fill="url(#rockWall)"/>
+    <polygon points="172,386 240,470 294,458 332,522 404,548 452,596 500,640 500,470 382,430 300,392" fill="#4a311e" opacity=".72"/>
+    <polygon points="828,386 760,470 706,458 668,522 596,548 548,596 500,640 500,470 618,430 700,392" fill="#6b482e" opacity=".78"/>
+    <polygon points="208,382 300,392 382,430 500,470 452,596 404,548 332,522 294,458 240,470" fill="#7a5436" opacity=".55"/>
+    <polygon points="792,382 700,392 618,430 500,470 548,596 596,548 668,522 706,458 760,470" fill="#8b6343" opacity=".5"/>
+    <polyline points="240,470 330,492 404,548 500,574 596,548 670,492 760,470" fill="none" stroke="#3e2410" strokeWidth="3" opacity=".45"/>
+    <polyline points="294,458 382,486 500,512 618,486 706,458" fill="none" stroke="#a67c52" strokeWidth="2.5" opacity=".55"/>
     <polygon points="118,330 500,140 882,330 840,352 500,182 160,352" fill="url(#grassEdge)"/>
-    <polygon points="160,352 500,182 840,352 760,470 500,600 240,470" fill="#65a30d" opacity=".35"/>
+    <polygon points="160,352 500,182 840,352 792,382 760,470 706,458 668,522 596,548 548,596 500,640 452,596 404,548 332,522 294,458 240,470 208,382" fill="#65a30d" opacity=".18"/>
     {/* painter's depth: back tiles (r+c<=5, plus side corners =6) -> citadel (depth 6) -> front tiles */}
     {back.map(tileGroup)}
     <image href="./world/center_citadel.webp" x="285" y="96" width="430" height="414" pointerEvents="none"/>
