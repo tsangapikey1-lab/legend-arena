@@ -15,14 +15,17 @@ export default function LegendCard({card,size='md',selected,onClick,dim,onPrevie
           <span className="ml-auto text-[11px] font-black text-amber-300 shrink-0">{star}</span>
         </div>
         <img src={card.img} alt={card.name} className="w-full aspect-[4/3] object-cover block shrink-0"/>
-        <div className="h-[48px] shrink-0 px-1.5 py-1 bg-gradient-to-b from-white to-amber-50 overflow-hidden">
+        <div className={`h-[62px] shrink-0 px-1.5 py-1 bg-gradient-to-b from-white to-amber-50 overflow-hidden`}>
           {card.type==='character'
-            ? <div className="flex items-center h-full">
+            ? <div className="flex flex-col h-full">
+                <div className="flex items-center">
                 <div className="grid grid-cols-2 gap-x-1.5 text-[11px] font-black tabular-nums text-slate-800 leading-[18px] whitespace-nowrap">
                   <span title="生命值">❤️{card.hp}</span><span title="攻擊力">⚔️{card.atk}</span>
                   <span title="防禦力">🛡️{card.def}</span><span title="速度">🪶{card.spd}</span>
                 </div>
                 <span className="ml-auto shrink-0 w-[26px] h-[26px] rounded-full grid place-items-center text-white text-[12px] font-black border-2 border-white shadow" style={{background:el.color}} title={el.label}>{el.label}</span>
+                </div>
+                {card.passive&&<p className="text-[9.5px] font-black leading-[11px] text-violet-900 mt-0.5">⚡{card.passive.name}：<span className="font-bold text-slate-700">{card.passive.desc}</span></p>}
               </div>
             : <p className="text-[10.5px] font-bold leading-[13.5px] text-slate-800">{card.effect}</p>}
         </div>

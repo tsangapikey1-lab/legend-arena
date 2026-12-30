@@ -1,6 +1,8 @@
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {CARDS,ELEMENTS} from './data/cards.js';
-import {createGame,beginTurn,rollDice,useItem,chooseDirection,previewLanding,tollFor,occupy,ownTerritory,payToll,attackTerritory,resolveDefense,finishCombat,resolveQuiz,aiTakeTurn,cardOf,finalStandings} from './engine/arena.js';
+import {createGame,beginTurn,rollDice,useItem,chooseDirection,previewLanding,tollFor,occupy,ownTerritory,payToll,attackTerritory,resolveDefense,finishCombat,resolveQuiz,aiTakeTurn,cardOf,finalStandings,isFinalFever,FEVER_EVENTS,UPGRADE_COST} from './engine/arena.js';
+import {startBgm,setBgmEnabled,setBgmMode} from './engine/bgm.js';
+import {profileWithTitle,recordGameResult} from './engine/profile.js';
 import LegendCard from './components/LegendCard.jsx';
 import IsoBoard from './components/IsoBoard.jsx';
 import Dice3D from './components/Dice3D.jsx';
@@ -14,10 +16,12 @@ function Rules({onClose}){return <div className="fixed inset-0 bg-black/50 grid 
     <li>4 人對局 8／12 回合，每人 2,000 點、30 張卡組、起始 5 手牌（上限 6）。</li>
     <li>回合：抽 1 卡 → 可用 1 張道具 → 擲骰 → <b>揀順時針／逆時針方向</b>移動（可直接點棋盤發光落點）。</li>
     <li>先過 🚩 折返點（Tile 12）再經起點先 +200（飛鷹召還哨例外）；補給驛站 +120 抽 1 卡；智能地域 5 秒挑戰 +180／-100。</li>
-    <li>空地派角色卡佔領 +50；自己領地領收益 +80 或換駐守；敵地繳通行費（同色 1–4 格：150／220／320／450）或攻城決鬥。</li>
+    <li>空地派角色卡佔領 +50；自己領地領收益 +80、換駐守，或升級要塞 Lv2（250 點）／Lv3（450 點，守軍加成、通行費 350／650、終局估值 450／800）。通行費 = 要塞基礎費 × 同色連鎖倍率（1／1.3／1.65／2.1），終盤再 ×1.5；或攻城決鬥，攻破後要塞重置 Lv1。</li>
+    <li>12 隻角色各有招牌被動絕技（卡面 ⚡ 標示）；AI 攻城時底牌暗蓋，開戰同時翻牌揭曉。</li>
+    <li>最後 3 回合 🔥 終盤決戰：隨機全場奇遇（黃金起點 +400／元素狂潮相剋 ×1.45／豪賭擂台攻城 +200）。</li>
     <li>AI 攻打你領地時有防守準備，可揀精靈＋輔助迎戰。</li>
-    <li>決鬥：各可附身 1 精靈＋1 輔助；地形共鳴 HP+15 ATK+10；屬性相剋 🔥火&gt;🌿森&gt;💨風&gt;💧水&gt;🔥火 ×1.2；闖入者先攻，上限 10 回合平手守方勝。用完／戰敗卡全部退回牌庫底，永不消失。</li>
-    <li>終局總分 = 點數 + 每格領地 200（同色共鳴 300）。最高分成為傳說之王 👑</li>
+    <li>決鬥：各可附身 1 精靈＋1 輔助；地形共鳴 HP+15 ATK+10；屬性相剋 🔥火&gt;🌿森&gt;💨風&gt;💧水&gt;🔥火 ×1.2（元素狂潮 ×1.45）；闖入者先攻，上限 10 回合平手守方勝。用完／戰敗卡全部退回牌庫底，永不消失。</li>
+    <li>終局總分 = 點數 + 領地估值（Lv1 200／Lv2 450／Lv3 800，同色共鳴額外 +100）。最高分成為傳說之王 👑，局外累積傳說金幣與段位稱號。</li>
   </ul><button className="rpg-btn mt-4 w-full py-2" onClick={onClose}>明白，開戰！</button></div></div>;}
 
 function Quiz({onDone}){
@@ -54,6 +58,8 @@ export default function App(){
   const [compass,setCompass]=useState(3);const [speed,setSpeed]=useState(1);const [mutedUi,setMutedUi]=useState(false);const [rules,setRules]=useState(false);
   const [showCombat,setShowCombat]=useState(false);const [playerName,setPlayerName]=useState('冒險者');const [preview,setPreview]=useState(null);
   const [logOpen,setLogOpen]=useState(false);const [rolling,setRolling]=useState(false);
+  const [bgmOn,setBgmOn]=useState(true);const [profile,setProfile]=useState(()=>profileWithTitle());
+  const recordedRef=useRef('');
   const [anim,setAnim]=useState(null);const animSig=useRef('');
   const me=game?.players[0];const myTurn=game&&!game.finished&&game.current===0;
   const start=()=>{const s=beginTurn(createGame({seed:Math.floor(Math.random()*1e9),totalRounds:rounds,playerName:playerName.trim()||'冒險者'}));animSig.current='';setAnim(null);setGame(s);setScreen('game');setSel(null);setSpirit(null);setSupport(null);sfx.win();};
@@ -68,6 +74,10 @@ export default function App(){
       setAnim({pi:game.lastMover,pos:game.lastPath[idx]});sfx.step();},150);
     return()=>clearInterval(t);
   },[game]);
+  useEffect(()=>{const kick=()=>startBgm();window.addEventListener('pointerdown',kick,{once:true});return()=>window.removeEventListener('pointerdown',kick);},[]);
+  useEffect(()=>{setBgmMode(showCombat||(game&&isFinalFever(game))?'battle':'board');},[showCombat,game?.round,game?.finished]);
+  useEffect(()=>{if(game?.finished&&game.standings){const key=`${game.seed}-${game.totalRounds}-${game.standings[0].total}`;
+    if(recordedRef.current!==key){recordedRef.current=key;const rank=game.standings.findIndex(r=>r.player===0)+1;setProfile(recordGameResult(rank));}}},[game?.finished]);
   useEffect(()=>{if(!game||game.finished||game.current===0||game.phase==='defend'||anim)return;if(game.phase==='combatDone'&&(game.lastCombat?.attackerPi===0||game.lastCombat?.defenderPi===0))return;const t=setTimeout(()=>{setGame(g=>g&&g.current!==0&&!g.finished&&g.phase!=='defend'?aiTakeTurn(g):g);sfx.click();},speed===1?600:280);return()=>clearTimeout(t);},[game,speed,anim]);
   useEffect(()=>{if(game?.phase==='combatDone'&&(game.lastCombat?.attackerPi===0||game.lastCombat?.defenderPi===0)&&!anim)setShowCombat(true);},[game?.phase,game?.lastCombat,anim]);
   const act=(fn,sound)=>{try{setGame(g=>fn(g));setSel(null);setSpirit(null);setSupport(null);sound&&sound();}catch(e){alert(e.message);}};
@@ -92,11 +102,13 @@ export default function App(){
         <span className="font-black">局數：</span>
         {[8,12].map(r=><button key={r} onClick={()=>setRounds(r)} className={rounds===r?'rpg-btn px-4 py-2':'rpg-btn-wood px-4 py-2'}>{r===8?'快速 8 回合':'標準 12 回合'}</button>)}
         <button className="rpg-btn-wood px-3 py-2" onClick={()=>setRules(true)}>📜 規則速覽</button>
+        <button className="rpg-btn-wood px-3 py-2" onClick={()=>{const v=!bgmOn;setBgmOn(v);setBgmEnabled(v);}}>{bgmOn?'🎵 BGM 開':'🎵 BGM 關'}</button>
+        <span className="font-black bg-white/70 rounded-full px-3 py-1.5">🏅 {profile.title} · 傳說金幣 {profile.coins} · {profile.games} 局 · {profile.crowns} 冠</span>
         <button onClick={start} className="rpg-btn px-8 py-3 text-xl">⚔️ 踏上浮空島！</button>
       </section>
       <h2 className="font-black text-2xl mt-6 mb-3 text-white drop-shadow-[0_2px_3px_rgba(0,0,0,.6)]">🖼️ 首發 24 卡賞畫圖鑑</h2>
       <div className="flex flex-wrap gap-3 justify-center sm:justify-start">{CARDS.map(c=><LegendCard key={c.id} card={c} size="sm" onClick={()=>setPreview(c)} onPreview={setPreview}/>)}</div>
-      <p className="text-xs font-bold text-white/90 drop-shadow mt-4">《傳說擂台 Legend Arena》原創品牌與卡名美術 · v0.2.0</p>
+      <p className="text-xs font-bold text-white/90 drop-shadow mt-4">《傳說擂台 Legend Arena》原創品牌與卡名美術 · v0.2.1</p>
     </div>{rules&&<Rules onClose={()=>setRules(false)}/>}{preview&&<CardPreview card={preview} onClose={()=>setPreview(null)}/>}</div>;
 
   const tile=game.tiles[me.pos];
@@ -107,9 +119,10 @@ export default function App(){
 
   const actionPanel=game.finished?<div className="text-center"><h2 className="font-black text-2xl">👑 傳說之王：{game.standings[0].name}</h2>
       <div className="mt-2 space-y-1">{game.standings.map((r,i)=><div key={r.player} className="flex justify-between gap-3 font-bold bg-white/70 rounded px-3 py-1 text-xs sm:text-sm"><span>{i+1}. {r.name}</span><span>點數 {r.points} + 領地 {r.lands} 格（{r.landScore}）· 勝場 {r.wins} = <b>{r.total}</b></span></div>)}</div>
+      <p className="font-black mt-2">🏅 {profile.title} · 傳說金幣 {profile.coins} · {profile.games} 局 · {profile.crowns} 冠</p>
       <button onClick={start} className="rpg-btn mt-3 px-6 py-2">🔁 一鍵再戰</button></div>
     :game.phase==='defend'&&game.pendingDefense?<div><b className="text-red-700">⚔️ 敵人攻城！防守準備</b>
-        <p className="text-sm font-bold mt-1">{game.players[game.pendingDefense.attackerPi].name} 派「{cardOf(game,game.pendingDefense.attackerUid).name}」攻打你嘅「{game.tiles[game.pendingDefense.tileIndex].name}」{game.pendingDefense.attackerSpiritUid?` · 攻方精靈:${cardOf(game,game.pendingDefense.attackerSpiritUid).name}`:''}{game.pendingDefense.attackerSupportUid?` · 攻方輔助:${cardOf(game,game.pendingDefense.attackerSupportUid).name}`:''}</p>
+        {(()=>{const ac=cardOf(game,game.pendingDefense.attackerUid);return <p className="text-sm font-bold mt-1">{game.players[game.pendingDefense.attackerPi].name} 派「{ac.name}」（{ELEMENTS[ac.element].label}屬性{ac.passive?` · ⚡${ac.passive.name}`:''}）攻打你嘅 Lv{game.tiles[game.pendingDefense.tileIndex].level||1} 要塞「{game.tiles[game.pendingDefense.tileIndex].name}」<span className="block text-violet-900">🃏 對手已暗蓋底牌（翻牌後揭曉）</span></p>;})()}
         <p className="text-xs font-bold">撳手牌揀最多 1 精靈＋1 輔助迎戰{spirit?` · 精靈:${cardOf(game,spirit).name}`:''}{support?` · 輔助:${cardOf(game,support).name}`:''}</p>
         <div className="flex gap-2 mt-2 flex-wrap"><button className="rpg-btn px-5 py-2" onClick={()=>act(g=>resolveDefense(g,{defenderSpiritUid:spirit,defenderSupportUid:support}),sfx.hit)}>🛡️ 迎戰！</button>
         <button className="rpg-btn-wood px-4 py-2" onClick={()=>act(g=>resolveDefense(g,{}),sfx.hit)}>不加卡迎戰</button></div></div>
@@ -124,15 +137,16 @@ export default function App(){
     :game.phase==='direction'?<div><b>🧭 擲出 {game.pendingSteps} 步！點棋盤發光落點，或揀方向：</b>
         <div className="flex gap-2 mt-2">{previews.map(p=><button key={p.dir} onClick={()=>act(g=>chooseDirection(g,p.dir),sfx.coin)}
           className="rpg-btn flex-1 py-2 px-1">{p.dir>0?'順時針 ↻':'逆時針 ↺'} →「{p.tile.name}」
-          <span className="block text-xs font-bold">{p.passStart?'經起點 +200 · ':p.passesStart?'未過折返點，經起點無 +200 · ':''}{p.passesCheckpoint?'過🚩折返點 · ':''}{p.tile.type==='territory'?(p.tile.owner==null?'空地可佔領':p.tile.owner===0?'自己領地':`敵地通行費 ${p.toll}`):p.tile.type==='quiz'?'智能地域挑戰':p.tile.type==='supply'?'補給 +120 抽卡':'起點'}</span></button>)}</div></div>
+          <span className="block text-xs font-bold">{p.passStart?`經起點 +${p.startBonus} · `:p.passesStart?'未過折返點，經起點無獎金 · ':''}{p.passesCheckpoint?'過🚩折返點 · ':''}{p.tile.type==='territory'?(p.tile.owner==null?'空地可佔領':p.tile.owner===0?'自己領地':`敵地 Lv${p.tile.level||1} 要塞通行費 ${p.toll}`):p.tile.type==='quiz'?'智能地域挑戰':p.tile.type==='supply'?'補給 +120 抽卡':'起點'}</span></button>)}</div></div>
     :game.phase==='quiz'?<b>❓ 智能地域挑戰中…</b>
     :game.phase==='occupy'?<div><b>🏳️ 空地「{tile.name}」：揀手牌角色卡佔領（+50），或放棄</b>
         <div className="flex gap-2 mt-2 flex-wrap"><button disabled={selCard?.type!=='character'} className="rpg-btn px-4 py-2" onClick={()=>act(g=>occupy(g,sel),sfx.win)}>派「{selCard?.name||'—'}」佔領</button>
         <button className="rpg-btn-wood px-4 py-2" onClick={()=>act(g=>occupy(g,null))}>放棄</button></div></div>
-    :game.phase==='own'?<div><b>🏠 自己領地「{tile.name}」</b><div className="flex gap-2 mt-2 flex-wrap">
+    :game.phase==='own'?<div><b>🏠 自己領地「{tile.name}」Lv{tile.level||1} 要塞</b><div className="flex gap-2 mt-2 flex-wrap">
         <button className="rpg-btn px-4 py-2" onClick={()=>act(g=>ownTerritory(g,'gain'),sfx.coin)}>領取收益 +80</button>
+        {(tile.level||1)<3&&<button disabled={me.points<UPGRADE_COST[tile.level||1]} className="rpg-btn px-4 py-2" onClick={()=>act(g=>ownTerritory(g,'upgrade'),sfx.win)}>🏰 升級要塞 Lv{(tile.level||1)+1}（{UPGRADE_COST[tile.level||1]} 點）</button>}
         <button disabled={selCard?.type!=='character'} className="rpg-btn px-4 py-2" onClick={()=>act(g=>ownTerritory(g,'swap',sel))}>換「{selCard?.name||'—'}」駐守</button></div></div>
-    :game.phase==='enemy'?<div><b>⚔️ 敵地「{tile.name}」（{game.players[tile.owner].name}，通行費 {tollFor(game,tile)}）</b>
+    :game.phase==='enemy'?<div><b>⚔️ 敵地 Lv{tile.level||1} 要塞「{tile.name}」（{game.players[tile.owner].name}，通行費 {tollFor(game,tile)}）</b>
         <p className="text-xs font-bold">揀角色卡攻城，可再揀 1 精靈＋1 輔助（撳手牌切換）{spirit?` · 精靈:${cardOf(game,spirit).name}`:''}{support?` · 輔助:${cardOf(game,support).name}`:''}</p>
         <div className="flex gap-2 mt-2 flex-wrap"><button className="rpg-btn-wood px-4 py-2" onClick={()=>act(g=>payToll(g),sfx.coin)}>繳付通行費免戰</button>
         <button disabled={selCard?.type!=='character'} className="rpg-btn px-4 py-2" onClick={()=>act(g=>attackTerritory(g,sel,{attackerSpiritUid:spirit,attackerSupportUid:support}),sfx.hit)}>派「{selCard?.name||'—'}」攻城！</button></div></div>
@@ -143,9 +157,11 @@ export default function App(){
       <b className="text-sm sm:text-base text-amber-300 whitespace-nowrap">🏟️ 傳說擂台</b>
       <span className="font-black text-xs sm:text-sm whitespace-nowrap">第 {Math.min(game.round,game.totalRounds)}/{game.totalRounds} 回合</span>
       <span className="hidden md:inline text-xs font-black bg-black/25 rounded-full px-2 py-0.5">🔥&gt;🌿&gt;💨&gt;💧&gt;🔥</span>
+      {isFinalFever(game)&&<span className="fever-badge text-[11px] sm:text-xs font-black rounded-full px-2 py-0.5 whitespace-nowrap">🔥 終盤決戰 ×1.5{game.feverEvent?` · ${FEVER_EVENTS[game.feverEvent].name}`:''}</span>}
       <span className="hidden sm:inline text-xs font-bold truncate">{game.finished?'對局結束':game.phase==='defend'?'⚔️ 敵人攻城！':`輪到 ${game.players[game.current].name}`}</span>
       <div className="ml-auto flex gap-1 text-xs sm:text-sm shrink-0">
         <button className="rpg-btn-wood px-1.5 sm:px-2 py-0.5" onClick={()=>setSpeed(speed===1?2:1)}>AI {speed}×</button>
+        <button className="rpg-btn-wood px-1.5 sm:px-2 py-0.5" aria-label="BGM 開關" onClick={()=>{const v=!bgmOn;setBgmOn(v);setBgmEnabled(v);}}>{bgmOn?'🎵':'🎵̶'}<span className="hidden sm:inline"> BGM</span></button>
         <button className="rpg-btn-wood px-1.5 sm:px-2 py-0.5" aria-label={mutedUi?'取消靜音':'靜音'} onClick={()=>{const m=!mutedUi;setMutedUi(m);setMuted(m);}}>{mutedUi?'🔇':'🔊'}</button>
         <button className="rpg-btn-wood px-1.5 sm:px-2 py-0.5" aria-label="戰報" onClick={()=>setLogOpen(!logOpen)}>📜<span className="hidden sm:inline"> 戰報</span></button>
         <button className="rpg-btn-wood px-1.5 sm:px-2 py-0.5" aria-label="規則" onClick={()=>setRules(true)}>❓<span className="hidden sm:inline"> 規則</span></button>
@@ -188,7 +204,7 @@ export default function App(){
           {handCards.map(({uid,card},idx)=>{
             const mid=(handCards.length-1)/2;const rot=(idx-mid)*2.5;const lift=Math.abs(idx-mid)*3;
             return <div key={uid} className="fan-card shrink-0 lg:-ml-1 first:lg:ml-0" style={{'--fan-rot':`${rot}deg`,'--fan-lift':`${lift}px`}}>
-              <div className="w-[104px] h-[136px] lg:w-[118px] lg:h-[154px] relative">
+              <div className="w-[104px] h-[150px] lg:w-[118px] lg:h-[170px] relative">
                 <div className="absolute top-0 left-0 origin-top-left scale-[0.73] lg:scale-[0.83]">
                   <LegendCard card={card} size="sm" onPreview={setPreview}
                     selected={sel===uid||spirit===uid||support===uid}
@@ -222,7 +238,8 @@ function CardPreview({card,onClose}){
         <div>種類：{card.type==='character'?'角色卡':card.type==='spirit'?'精靈卡':card.type==='item'?'道具卡':'輔助卡'}{card.level?` · LV${card.level}`:` · ★${card.stars}`}</div>
         {el&&<div>屬性：<span className="inline-grid place-items-center w-[26px] h-[26px] rounded-full text-white font-black align-middle" style={{background:el.color}}>{el.label}</span></div>}
         {card.type==='character'
-          ?<div className="tabular-nums">❤️ HP {card.hp}<br/>⚔️ ATK {card.atk}<br/>🛡️ DEF {card.def}<br/>🪶 SPD {card.spd}</div>
+          ?<><div className="tabular-nums">❤️ HP {card.hp}<br/>⚔️ ATK {card.atk}<br/>🛡️ DEF {card.def}<br/>🪶 SPD {card.spd}</div>
+            {card.passive&&<p className="bg-violet-100 border border-violet-300 rounded-xl px-2 py-1.5">⚡ 絕技【{card.passive.name}】：{card.passive.fullDesc||card.passive.desc}</p>}</>
           :<p className="leading-snug">{card.effect}</p>}
         <button className="mt-2 w-full py-2 rounded-xl rpg-btn" onClick={onClose}>關閉</button>
       </div>
@@ -231,32 +248,59 @@ function CardPreview({card,onClose}){
 
 function CombatModal({game,onClose}){
   const c=game.lastCombat;const atk=cardOf(game,c.attackerUid),def=cardOf(game,c.defenderUid);
-  const [step,setStep]=useState(0);
-  useEffect(()=>{setStep(0);},[c.id]);
-  useEffect(()=>{if(step>=c.log.length)return;const t=setTimeout(()=>{setStep(step+1);sfx.hit();},650);return()=>clearTimeout(t);},[step,c.id,c.log.length]);
+  const [step,setStep]=useState(0);const [flipping,setFlipping]=useState(true);
+  useEffect(()=>{setStep(0);setFlipping(true);const t=setTimeout(()=>{setFlipping(false);sfx.flip();},650);return()=>clearTimeout(t);},[c.id]);
+  useEffect(()=>{if(flipping||step>=c.log.length)return;const t=setTimeout(()=>{setStep(step+1);sfx.hit();},650);return()=>clearTimeout(t);},[step,c.id,c.log.length,flipping]);
   const cur=c.log[Math.max(0,step-1)]||{attackerHp:c.attackerStats.hp,defenderHp:c.defenderStats.hp};
+  const lastHit=step>0?c.log[step-1]:null;
   const bar=(hp,max,color)=><div className="h-3 bg-slate-300 rounded overflow-hidden"><div className="h-full transition-all" style={{width:`${Math.max(0,hp/max*100)}%`,background:color}}/></div>;
-  return <div className="fixed inset-0 bg-black/60 grid place-items-center z-50 p-2"><div className="rpg-parchment rounded-2xl p-3 sm:p-4 w-[600px] max-w-[96vw] max-h-[92vh] overflow-y-auto">
-    <h3 className="font-black text-lg sm:text-xl text-center">⚔️ 領地決鬥 · {game.tiles[c.tileIndex].name}</h3>
+  const sideCard=(card,stats,hp,color,lunge,hitFlash)=>(
+    <div className={`min-w-0 flex flex-col items-center ${lunge||''} ${hitFlash?'combat-hitflash rounded-xl':''}`}>
+      <LegendCard card={card} size="sm"/>
+      <div className="w-full mt-1">{bar(hp,stats.maxHp,color)}</div>
+      <b className="tabular-nums text-sm">❤️{hp}/{stats.maxHp}</b>
+      <div className="text-[11px] font-black tabular-nums">HP{stats.hp} ATK{stats.atk} DEF{stats.def} SPD{stats.spd}</div>
+      {card.passive&&<div className="text-[11px] font-black text-violet-900">⚡{card.passive.name}</div>}
+    </div>);
+  const mistSide=(c.attackerSupportUid&&cardOf(game,c.attackerSupportUid).id==='a_mist_candle')?'守方':(c.defenderSupportUid&&cardOf(game,c.defenderSupportUid).id==='a_mist_candle')?'攻方':null;
+  return <div className="fixed inset-0 bg-black/60 grid place-items-center z-50 p-2">
+    <div key={step} className={`rpg-parchment rounded-2xl p-3 sm:p-4 w-[600px] max-w-[96vw] max-h-[92vh] overflow-y-auto ${lastHit?'combat-shake':''}`}>
+    <h3 className="font-black text-lg sm:text-xl text-center">⚔️ 領地決鬥 · Lv{c.tileLevel||1} 要塞「{game.tiles[c.tileIndex].name}」</h3>
+    {flipping?<div className="text-center py-4">
+        <div className="font-black text-xl mb-3">🃏 雙方同時翻牌！</div>
+        <div className="flex justify-center gap-6">
+          {[0,1].map(i=><div key={i} className="combat-flip"><img src="./cards/card_back.webp" alt="暗蓋底牌" className="w-[104px] aspect-[3/4] object-cover rounded-xl shadow-xl"/></div>)}
+        </div>
+        <p className="font-bold text-sm mt-3">精靈卡＋輔助卡即將揭曉…</p>
+      </div>
+    :<>
     <div className="flex flex-wrap justify-center gap-1.5 my-1 text-xs font-black">
+      {c.firstSide==='defender'&&<span className="bg-sky-200 rounded px-2">⚡閃電突襲：守方先攻</span>}
       {c.attackerStats.terrain&&<span className="bg-emerald-200 rounded px-2">攻方地形共鳴</span>}
       {c.defenderStats.terrain&&<span className="bg-emerald-200 rounded px-2">守方地形共鳴</span>}
+      {(c.tileLevel||1)>=2&&<span className="bg-amber-300 rounded px-2">🏰 Lv{c.tileLevel} 要塞守軍加成</span>}
       {c.attackerSpiritUid&&<span className="bg-violet-200 rounded px-2">攻方精靈：{cardOf(game,c.attackerSpiritUid).name}</span>}
       {c.defenderSpiritUid&&<span className="bg-violet-200 rounded px-2">守方精靈：{cardOf(game,c.defenderSpiritUid).name}</span>}
       {c.attackerSupportUid&&<span className="bg-amber-200 rounded px-2">攻方輔助：{cardOf(game,c.attackerSupportUid).name}</span>}
       {c.defenderSupportUid&&<span className="bg-amber-200 rounded px-2">守方輔助：{cardOf(game,c.defenderSupportUid).name}</span>}
-      {(cardOf(game,c.attackerSupportUid||c.attackerUid).id==='a_mist_candle'||(c.defenderSupportUid&&cardOf(game,c.defenderSupportUid).id==='a_mist_candle'))&&<span className="bg-slate-300 rounded px-2">迷霧蠟燭：敵方 ATK 降至 60%</span>}
+      {mistSide&&<span className="bg-slate-800 text-white rounded px-2">🕯️ 迷霧蠟燭反制！{mistSide}攻擊降至 60%</span>}
+      {c.attackerStats.stagDebuff&&<span className="bg-lime-200 rounded px-2">⚡霸角震懾：攻方 DEF -40%</span>}
+      {c.defenderStats.stagDebuff&&<span className="bg-lime-200 rounded px-2">⚡霸角震懾：守方 DEF -40%</span>}
     </div>
     <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 sm:gap-3">
-      <div className="min-w-0 flex flex-col items-center"><LegendCard card={atk} size="sm"/><div className="w-full mt-1">{bar(cur.attackerHp,c.attackerStats.maxHp,'#2563eb')}</div><b className="tabular-nums text-sm">❤️{cur.attackerHp}/{c.attackerStats.maxHp}</b><div className="text-[11px] font-black tabular-nums">HP{c.attackerStats.hp} ATK{c.attackerStats.atk} DEF{c.attackerStats.def} SPD{c.attackerStats.spd}</div></div>
-      <div className="text-center font-black text-xl sm:text-2xl">VS{step>0&&c.log[step-1]&&<div className="text-red-600 text-lg sm:text-xl animate-bounce">-{c.log[step-1].damage}</div>}</div>
-      <div className="min-w-0 flex flex-col items-center"><LegendCard card={def} size="sm"/><div className="w-full mt-1">{bar(cur.defenderHp,c.defenderStats.maxHp,'#dc2626')}</div><b className="tabular-nums text-sm">❤️{cur.defenderHp}/{c.defenderStats.maxHp}</b><div className="text-[11px] font-black tabular-nums">HP{c.defenderStats.hp} ATK{c.defenderStats.atk} DEF{c.defenderStats.def} SPD{c.defenderStats.spd}</div></div>
+      {sideCard(atk,c.attackerStats,cur.attackerHp,'#2563eb',lastHit?.side==='attacker'?'combat-lunge-r':null,lastHit?.side==='defender')}
+      <div className="text-center font-black text-xl sm:text-2xl">VS
+        {lastHit&&<div className={`combat-dmg ${lastHit.mult>1||lastHit.passives?.length?'text-3xl text-red-600':'text-xl text-red-500'}`}>-{lastHit.damage}{lastHit.mult>1?'💥':''}</div>}
+      </div>
+      {sideCard(def,c.defenderStats,cur.defenderHp,'#dc2626',lastHit?.side==='defender'?'combat-lunge-l':null,lastHit?.side==='attacker')}
     </div>
     <div className="h-20 overflow-y-auto text-xs font-bold bg-white/70 rounded p-2 mt-2">
-      {c.log.slice(0,step).map((l,i)=><div key={i}>回合{l.round} {l.side==='attacker'?'攻方':'守方'}造成 {l.damage} 傷害{l.mult>1?'（屬性克制 ×1.2）':''}{l.speedBonus?`（速度差 +${l.speedBonus}）`:''}</div>)}
+      {c.log.slice(0,step).map((l,i)=><div key={i}>回合{l.round} {l.side==='attacker'?'攻方':'守方'}造成 {l.damage} 傷害{l.mult>1?`（屬性克制 ×${l.mult}）`:''}{l.speedBonus?`（速度差 +${l.speedBonus}）`:''}{l.passives?.length?` ${l.passives.join(' ')}`:''}</div>)}
     </div>
     {step>=c.log.length?<div className="text-center mt-2"><div className="font-black text-2xl">{c.winner==='attacker'?'🏆 攻城成功！':'🛡️ 守城成功！'}</div>
       <button onClick={onClose} className="mt-2 px-6 py-2 rounded-xl rpg-btn">繼續</button></div>
     :<button onClick={()=>setStep(c.log.length)} className="mt-2 w-full py-1 rounded bg-slate-200 font-bold">跳過動畫</button>}
+    </>}
+    {flipping&&<button onClick={()=>{setFlipping(false);setStep(c.log.length);}} className="mt-2 w-full py-1 rounded bg-slate-200 font-bold">跳過動畫</button>}
   </div></div>;
 }

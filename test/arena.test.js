@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {CARDS,CARD_BY_ID} from '../src/data/cards.js';
 import {BOARD_TILES} from '../src/data/board.js';
-import {createGame,beginTurn,rollDice,useItem,chooseDirection,previewLanding,tollFor,occupy,ownTerritory,payToll,attackTerritory,resolveDefense,finishCombat,resolveQuiz,simulateFullGame,totalCards,cardOf,aiResolveLanding} from '../src/engine/arena.js';
+import {createGame,beginTurn,rollDice,useItem,chooseDirection,previewLanding,tollFor,occupy,ownTerritory,payToll,attackTerritory,resolveDefense,finishCombat,resolveQuiz,simulateFullGame,totalCards,cardOf,aiResolveLanding,isFinalFever,ensureFeverEvent,finalStandings} from '../src/engine/arena.js';
+import {loadProfile,recordGameResult,titleForCrowns} from '../src/engine/profile.js';
+import {startBgm,setBgmEnabled,setBgmMode,BGM_BPM} from '../src/engine/bgm.js';
 import {resolveCombat,computeDamage,effectiveStats,elementMultiplier} from '../src/engine/combat.js';
 
 test('assets: 24 cards + card_back exist',()=>{
@@ -39,9 +41,9 @@ test('items: boots x2, compass choose, mud trap skip, whistle',()=>{
   s=createGame({seed:11});s.players[0].pos=9;const pts=s.players[0].points;uid=giveItem(s,0,'i_eagle_whistle');s=useItem(s,uid);
   assert.equal(s.players[0].pos,0);assert.ok(s.players[0].points>=pts+200);assert.equal(totalCards(s,0),30);
 });
-test('toll chain 150/220/320/450',()=>{
+test('toll fortress formula: Lv1 chain 150/195/248/315',()=>{
   const s=createGame({seed:1});const fires=s.tiles.filter(t=>t.element==='fire');
-  fires.forEach((t,k)=>{t.owner=1;const expected=[150,220,320,450][k];assert.equal(tollFor(s,fires[0]),expected);});
+  fires.forEach((t,k)=>{t.owner=1;t.level=1;const expected=[150,195,248,315][k];assert.equal(tollFor(s,fires[0]),expected);});
 });
 test('combat: element cycle, terrain, mist 60%, fury 1.5x, speed bonus',()=>{
   assert.equal(elementMultiplier('fire','forest'),1.2);assert.equal(elementMultiplier('forest','wind'),1.2);
@@ -170,4 +172,154 @@ test('world assets: 10 iso webp exist',()=>{
 test('lastMover/lastPath recorded for pawn hop animation',()=>{
   let s=createGame({seed:7});s.phase='direction';s.pendingSteps=3;s.current=0;
   s=chooseDirection(s,1);assert.equal(s.lastMover,0);assert.equal(s.lastPath.length,3);assert.equal(s.lastPath[2],s.players[0].pos);
+});
+
+// ---- v0.2.1 ----
+function setupTile(s,pi,tileIdx,cardId,level=1){
+  const uid=Object.values(s.instances).find(x=>x.owner===pi&&x.cardId===cardId).uid;
+  s.players[pi].deck=s.players[pi].deck.filter(x=>x!==uid);
+  s.players[pi].hand=s.players[pi].hand.filter(x=>x!==uid);
+  s.tiles[tileIdx].owner=pi;s.tiles[tileIdx].guardianUid=uid;s.tiles[tileIdx].level=level;
+  return uid;
+}
+test('fortress upgrade Lv1->Lv2->Lv3 costs, toll, value, capture resets',()=>{
+  let s=createGame({seed:5});s.players[0].pos=1;s.phase='own';
+  setupTile(s,0,1,'c_fire_fox',1);
+  const p0=s.players[0].points;
+  s=ownTerritory(s,'upgrade');assert.equal(s.tiles[1].level,2);assert.equal(s.players[0].points,p0-250);
+  // toll at Lv2 single = 350; chain x1.3 with 2 same color
+  assert.equal(tollFor(s,s.tiles[1]),350);
+  const fires=s.tiles.filter(t=>t.element==='fire'&&t.index!==1);
+  fires[0].owner=0;fires[0].level=1;
+  assert.equal(tollFor(s,s.tiles[1]),Math.round(350*1.3));
+  // upgrade to Lv3
+  s.current=0;s.players[0].pos=1;s.phase='own';const p1=s.players[0].points;
+  s=ownTerritory(s,'upgrade');assert.equal(s.tiles[1].level,3);assert.equal(s.players[0].points,p1-450);
+  assert.equal(tollFor(s,s.tiles[1]),Math.round(650*1.3));
+  // final value Lv3 resonance 900 (fox fire on fire tile)
+  const row=finalStandings(s).find(r=>r.player===0);
+  assert.ok(row.landScore>=900);
+  // cannot upgrade beyond Lv3 / insufficient points
+  s.current=0;s.phase='own';assert.throws(()=>ownTerritory(s,'upgrade'),/最高/);
+  // capture Lv3: reward 500, penalty 250, reset Lv1 (dragon vs mantis guardian)
+  s=createGame({seed:5});s.current=0;s.players[0].pos=1;s.phase='enemy';
+  setupTile(s,1,1,'c_forest_mantis',3);
+  const atk=giveItem(s,0,'c_fire_dragon');
+  const a0=s.players[0].points,d0=s.players[1].points;
+  s=attackTerritory(s,atk);assert.equal(s.lastCombat.winner,'attacker');
+  s=finishCombat(s);
+  assert.equal(s.tiles[1].owner,0);assert.equal(s.tiles[1].level,1);
+  assert.equal(s.players[0].points,a0+500);assert.equal(s.players[1].points,d0-250);
+});
+test('passives 1-6: fox steal, lion +15, dragon pierce, otter return, shark, turtle reflect',()=>{
+  const C=CARD_BY_ID;
+  // lion round1 +15 vs round2
+  const lion1=computeDamage(C.c_fire_lion,C.c_water_otter,{round:1});
+  const lion2=computeDamage(C.c_fire_lion,C.c_water_otter,{round:2});
+  assert.equal(lion1.damage-lion2.damage,15);assert.ok(lion1.passives.join().includes('猛獅咆哮'));
+  // dragon pierce: beetle def25 ->12, base 55-floor(12*.6)=48, fire>forest x1.2
+  const dr=computeDamage(C.c_fire_dragon,C.c_forest_beetle,{round:2});
+  assert.equal(dr.base,48);assert.ok(dr.passives.join().includes('龍炎貫穿'));
+  // shark below half
+  const shFull=computeDamage(C.c_water_shark,C.c_fire_fox,{round:1,defenderHp:50,defenderMaxHp:50});
+  const shLow=computeDamage(C.c_water_shark,C.c_fire_fox,{round:1,defenderHp:20,defenderMaxHp:50});
+  assert.equal(shLow.damage,Math.floor(shFull.damage*1.3));
+  // turtle reflect in combat log
+  const tc=resolveCombat({attacker:C.c_fire_lion,defender:C.c_water_turtle});
+  assert.ok(tc.log.some(l=>l.reflect>0&&l.passives.join().includes('玄晶反甲')));
+  // fox steal + otter return on capture
+  let s=createGame({seed:5});s.current=0;s.players[0].pos=1;s.phase='enemy';
+  const otterUid=setupTile(s,1,1,'c_water_otter',1);
+  while(s.players[1].hand.length>=6)s.players[1].deck.push(s.players[1].hand.pop());
+  const atk=giveItem(s,0,'c_fire_fox');
+  const sup=giveItem(s,0,'a_fury_potion'); // ensure fox wins
+  const a0=s.players[0].points,d0=s.players[1].points;
+  s=attackTerritory(s,atk,{attackerSupportUid:sup});
+  assert.equal(s.lastCombat.winner,'attacker');
+  s=finishCombat(s);
+  assert.equal(s.players[0].points,a0+150+150); // capture 150 + fox steal 150
+  assert.equal(s.players[1].points,d0-100-150+100); // penalty, stolen, otter consolation
+  assert.ok(s.players[1].hand.includes(otterUid),'otter back to hand');
+  for(let i=0;i<4;i++)assert.equal(totalCards(s,i),30);
+  // otter full-hand fallback to deck, still conserved
+  s=createGame({seed:5});s.current=0;s.players[0].pos=1;s.phase='enemy';
+  const otter2=setupTile(s,1,1,'c_water_otter',1);
+  while(s.players[1].hand.length<6)s.players[1].hand.push(s.players[1].deck.shift());
+  const atk2=giveItem(s,0,'c_fire_dragon');
+  s=attackTerritory(s,atk2);s=finishCombat(s);
+  assert.ok(s.players[1].deck.includes(otter2));
+  for(let i=0;i<4;i++)assert.equal(totalCards(s,i),30);
+});
+test('passives 7-12: hound first, eagle dive, griffin +8, mantis +12, beetle cut, stag debuff',()=>{
+  const C=CARD_BY_ID;
+  // hound defender spd7 > lion spd4 -> defender first
+  const hc=resolveCombat({attacker:C.c_fire_lion,defender:C.c_wind_hound});
+  assert.equal(hc.firstSide,'defender');assert.equal(hc.log[0].side,'defender');
+  const nc=resolveCombat({attacker:C.c_wind_hound,defender:C.c_fire_lion});
+  assert.equal(nc.firstSide,'attacker');
+  // eagle round1 spd5>4 x1.3
+  const e1=computeDamage(C.c_wind_eagle,C.c_fire_lion,{round:1});
+  const e2=computeDamage(C.c_wind_eagle,C.c_fire_lion,{round:2});
+  assert.equal(e1.damage,Math.floor(e2.damage*1.3));
+  // griffin +8 flat (compare same stats clone without passive id)
+  const g=computeDamage(C.c_wind_griffin,C.c_fire_fox,{round:1});
+  const gBase=computeDamage({...C.c_wind_griffin,id:'x'},C.c_fire_fox,{round:1});
+  assert.equal(g.damage-gBase.damage,8);
+  // mantis round2 +12
+  const m1=computeDamage(C.c_forest_mantis,C.c_water_otter,{round:1});
+  const m2=computeDamage(C.c_forest_mantis,C.c_water_otter,{round:2});
+  assert.equal(m2.damage-m1.damage,12);
+  // beetle round1 -40%
+  const b1=computeDamage(C.c_fire_fox,C.c_forest_beetle,{round:1});
+  const b2=computeDamage(C.c_fire_fox,C.c_forest_beetle,{round:2});
+  assert.equal(b1.damage,Math.max(1,Math.floor(b2.damage*0.6)));
+  // stag debuff opponent final DEF -40%
+  const st=effectiveStats(C.c_fire_fox,{opponent:C.c_forest_stag});
+  assert.equal(st.def,Math.floor(10*0.6));assert.equal(st.stagDebuff,true);
+  const st2=effectiveStats(C.c_forest_stag,{opponent:C.c_fire_fox});
+  assert.equal(st2.def,20);
+  // all 12 characters carry passive data
+  const chars=CARDS.filter(c=>c.type==='character');
+  assert.equal(chars.length,12);
+  for(const c of chars)assert.ok(c.passive?.name&&c.passive?.desc,c.id);
+});
+test('final fever: last 3 rounds, toll x1.5, three events work',()=>{
+  let s=createGame({seed:9,totalRounds:12});
+  s.round=9;assert.equal(isFinalFever(s),false);
+  s.round=10;assert.equal(isFinalFever(s),true);
+  s=ensureFeverEvent(s);assert.ok(['golden_start','elemental_surge','bounty_arena'].includes(s.feverEvent));
+  // toll x1.5
+  s.tiles[1].owner=1;s.tiles[1].level=3;
+  assert.equal(tollFor(s,s.tiles[1]),Math.round(650*1.5));
+  // golden_start: preview start bonus 400
+  s.feverEvent='golden_start';s.players[0].pos=22;s.players[0].checkpointCleared=true;
+  assert.equal(previewLanding(s,0,3,1).startBonus,400);
+  s.feverEvent='bounty_arena';
+  assert.equal(previewLanding(s,0,3,1).startBonus,200);
+  // elemental_surge: combat element mult 1.45 via attack flow
+  s=createGame({seed:5});s.round=11;s.feverEvent='elemental_surge';
+  s.current=0;s.players[0].pos=1;s.phase='enemy';
+  setupTile(s,1,1,'c_forest_mantis',1);
+  const atk=giveItem(s,0,'c_fire_fox');
+  s=attackTerritory(s,atk);
+  assert.ok(s.lastCombat.log.some(l=>l.mult===1.45));
+  // bounty_arena: capture +200 extra (fever reward 150*1.5=225 +200)
+  s=createGame({seed:5});s.round=11;s.feverEvent='bounty_arena';
+  s.current=0;s.players[0].pos=1;s.phase='enemy';
+  setupTile(s,1,1,'c_forest_mantis',1);
+  const atk2=giveItem(s,0,'c_fire_dragon');
+  const a0=s.players[0].points;
+  s=attackTerritory(s,atk2);s=finishCombat(s);
+  assert.equal(s.players[0].points,a0+225+200);
+});
+test('profile coins/titles + bgm node-safe',()=>{
+  const store={m:{},getItem(k){return this.m[k]??null;},setItem(k,v){this.m[k]=v;}};
+  assert.equal(loadProfile(store).coins,0);
+  let p=recordGameResult(1,store);
+  assert.equal(p.coins,300);assert.equal(p.crowns,1);assert.equal(p.title,'青銅騎士');
+  p=recordGameResult(4,store);assert.equal(p.coins,360);assert.equal(p.games,2);
+  assert.equal(titleForCrowns(0),'見習冒險者');assert.equal(titleForCrowns(3),'白銀戰將');
+  assert.equal(titleForCrowns(6),'黃金統領');assert.equal(titleForCrowns(10),'👑 傳說之王');
+  assert.equal(BGM_BPM.board,124);assert.equal(BGM_BPM.battle,144);
+  assert.doesNotThrow(()=>{startBgm();setBgmMode('battle');setBgmEnabled(false);setBgmEnabled(true);});
 });
