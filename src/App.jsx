@@ -108,9 +108,11 @@ export default function App(){
       const g0=gameRef.current;if(!g0)return;
       const ai=g0.players[g0.current];
       if(g0.phase==='landing'){await wait(settle);if(!alive())return;
-        const resolved=aiResolveLanding(gameRef.current);setGame(resolved);
-        setAiBubble(resolved.phase==='defend'?'⚔️ 敵人攻城！準備防守':resolved.log[resolved.log.length-1]);
-        await wait(settle);if(alive())setAiBubble(null);return;}
+        const resolved=aiResolveLanding(gameRef.current);
+        if(resolved.phase==='defend'){setGame(resolved);setAiBubble(null);return;}
+        setAiBubble(resolved.log[resolved.log.length-1]);
+        await wait(settle);if(!alive())return;
+        setGame(resolved);setAiBubble(null);return;}
       // beat 1: announce
       setAiBubble(`${['','🔥','🛡️','🧠'][g0.current]} ${ai.name} 嘅回合…`);sfx.click();
       await wait(announce);if(!alive())return;
@@ -129,13 +131,15 @@ export default function App(){
       const hops=Math.max(0,(prepared.lastPath?.length||1)-1);
       const reduced=window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
       await wait(reduced?60:hops*hopMs+hopMs);if(!alive())return;
-      // beat 3: resolve + settle
-      const resolved=aiResolveLanding(prepared);setGame(resolved);
-      setAiBubble(resolved.phase==='defend'?'⚔️ 敵人攻城！準備防守':resolved.log[resolved.log.length-1]);
+      // beat 3: show result + settle BEFORE applying, so switching current
+      // does not trigger cleanup and skip the landing pause / bubble clear
+      const resolved=aiResolveLanding(prepared);
+      if(resolved.phase==='defend'){setGame(resolved);setAiBubble(null);return;}
+      setAiBubble(resolved.log[resolved.log.length-1]);
       await wait(settle);if(!alive())return;
-      setAiBubble(null);
+      setGame(resolved);setAiBubble(null);
     })();
-    return()=>{aiTokenRef.current++;aiKeyRef.current='';if(rollTimer)clearTimeout(rollTimer);setRolling(false);};
+    return()=>{aiTokenRef.current++;aiKeyRef.current='';if(rollTimer)clearTimeout(rollTimer);setRolling(false);setAiBubble(null);};
   },[aiTurnKey]);
   useEffect(()=>{if(game?.phase==='combatDone'&&(game.lastCombat?.attackerPi===0||game.lastCombat?.defenderPi===0)&&!anim)setShowCombat(true);},[game?.phase,game?.lastCombat,anim]);
   const act=(fn,sound)=>{try{setGame(g=>fn(g));setSel(null);setSpirit(null);setSupport(null);sound&&sound();}catch(e){alert(e.message);}};
@@ -291,7 +295,7 @@ export default function App(){
         <span className="absolute -bottom-1 text-[11px] font-black text-amber-300">{myTurn&&game.phase==='item'?'🎲 擲骰':game.lastRoll?`${game.lastRoll} 點`:'🎲'}</span>
       </button>
       {/* situational action ribbon */}
-      {needChoice&&<div className="absolute z-30 left-1/2 -translate-x-1/2 bottom-[198px] lg:bottom-[192px] w-[min(640px,94vw)] rpg-parchment rounded-2xl px-3 py-2 max-h-[34dvh] overflow-y-auto thin-scroll">{actionPanel}</div>}
+      {needChoice&&<div className="absolute z-30 left-1/2 -translate-x-1/2 bottom-[198px] lg:bottom-[208px] w-[min(640px,94vw)] rpg-parchment rounded-2xl px-3 py-2 max-h-[34dvh] overflow-y-auto thin-scroll">{actionPanel}</div>}
       {/* fan hand */}
       <div className="absolute z-20 bottom-0 left-1/2 -translate-x-1/2 w-full lg:w-auto max-w-full">
         <div className="text-center text-[11px] font-black text-white drop-shadow-[0_1px_2px_rgba(0,0,0,.8)]">🃏 手牌 {me.hand.length}/6 · 牌庫 {me.deck.length}</div>
