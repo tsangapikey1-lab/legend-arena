@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {CARDS,CARD_BY_ID} from '../src/data/cards.js';
-import {BOARD_TILES} from '../src/data/board.js';
-import {createGame,beginTurn,rollDice,useItem,chooseDirection,previewLanding,tollFor,occupy,ownTerritory,payToll,attackTerritory,resolveDefense,finishCombat,resolveQuiz,simulateFullGame,totalCards,cardOf,aiResolveLanding,isFinalFever,ensureFeverEvent,finalStandings} from '../src/engine/arena.js';
+import {BOARD_TILES,BOARD_LEN,CHECKPOINT_INDEX,CHAIN_MULT} from '../src/data/board.js';
+import {createGame,beginTurn,rollDice,useItem,chooseDirection,previewLanding,tollFor,occupy,ownTerritory,payToll,attackTerritory,resolveDefense,finishCombat,resolveQuiz,simulateFullGame,totalCards,cardOf,aiResolveLanding,aiPrepareMove,aiTakeTurn,isFinalFever,ensureFeverEvent,finalStandings} from '../src/engine/arena.js';
 import {loadProfile,recordGameResult,titleForCrowns} from '../src/engine/profile.js';
 import {startBgm,setBgmEnabled,setBgmMode,BGM_BPM} from '../src/engine/bgm.js';
 import {resolveCombat,computeDamage,effectiveStats,elementMultiplier} from '../src/engine/combat.js';
@@ -13,21 +13,23 @@ test('assets: 24 cards + card_back exist',()=>{
   for(const c of CARDS)assert.ok(fs.existsSync(new URL(`../public/cards/${c.id}.webp`,import.meta.url)),c.id);
   assert.ok(fs.existsSync(new URL('../public/cards/card_back.webp',import.meta.url)));
 });
-test('board: 24 tiles, 16 territories 4 each, 4 quiz, 3 supply',()=>{
-  assert.equal(BOARD_TILES.length,24);
-  const terr=BOARD_TILES.filter(t=>t.type==='territory');assert.equal(terr.length,16);
-  for(const e of ['fire','water','wind','forest'])assert.equal(terr.filter(t=>t.element===e).length,4);
+test('board v0.3.0: 20 tiles, 12 territories 3 each, 4 quiz incl tile10 checkpoint, 3 supply',()=>{
+  assert.equal(BOARD_TILES.length,20);assert.equal(BOARD_LEN,20);assert.equal(CHECKPOINT_INDEX,10);
+  assert.equal(BOARD_TILES[0].type,'start');assert.equal(BOARD_TILES[10].type,'quiz');
+  const terr=BOARD_TILES.filter(t=>t.type==='territory');assert.equal(terr.length,12);
+  for(const e of ['fire','water','wind','forest'])assert.equal(terr.filter(t=>t.element===e).length,3,e);
   assert.equal(BOARD_TILES.filter(t=>t.type==='quiz').length,4);
   assert.equal(BOARD_TILES.filter(t=>t.type==='supply').length,3);
+  assert.deepEqual(CHAIN_MULT,{1:1.0,2:1.4,3:2.0});
 });
 test('start: 2000 points, 5 hand, 30 deck total',()=>{
   const s=createGame({seed:7});
   for(let i=0;i<4;i++){assert.equal(s.players[i].points,2000);assert.equal(s.players[i].hand.length,5);assert.equal(totalCards(s,i),30);}
 });
 test('direction preview + pass start +200 both ways',()=>{
-  let s=createGame({seed:3});s.players[0].pos=22;s.players[0].checkpointCleared=true;
+  let s=createGame({seed:3});s.players[0].pos=18;s.players[0].checkpointCleared=true;
   const cw=previewLanding(s,0,3,1);assert.equal(cw.pos,1);assert.equal(cw.passStart,true);
-  const ccw=previewLanding(s,0,3,-1);assert.equal(ccw.pos,19);assert.equal(ccw.passStart,false);
+  const ccw=previewLanding(s,0,3,-1);assert.equal(ccw.pos,15);assert.equal(ccw.passStart,false);
   s.phase='direction';s.pendingSteps=3;const before=s.players[0].points;
   s=chooseDirection(s,1);assert.ok(s.players[0].points>=before+200);
 });
@@ -41,9 +43,9 @@ test('items: boots x2, compass choose, mud trap skip, whistle',()=>{
   s=createGame({seed:11});s.players[0].pos=9;const pts=s.players[0].points;uid=giveItem(s,0,'i_eagle_whistle');s=useItem(s,uid);
   assert.equal(s.players[0].pos,0);assert.ok(s.players[0].points>=pts+200);assert.equal(totalCards(s,0),30);
 });
-test('toll fortress formula: Lv1 chain 150/195/248/315',()=>{
+test('toll fortress formula: Lv1 chain 150/210/300 monopoly',()=>{
   const s=createGame({seed:1});const fires=s.tiles.filter(t=>t.element==='fire');
-  fires.forEach((t,k)=>{t.owner=1;t.level=1;const expected=[150,195,248,315][k];assert.equal(tollFor(s,fires[0]),expected);});
+  fires.forEach((t,k)=>{t.owner=1;t.level=1;const expected=[150,210,300][k];assert.equal(tollFor(s,fires[0]),expected);});
 });
 test('combat: element cycle, terrain, mist 60%, fury 1.5x, speed bonus',()=>{
   assert.equal(elementMultiplier('fire','forest'),1.2);assert.equal(elementMultiplier('forest','wind'),1.2);
@@ -97,7 +99,7 @@ test('item limit: mud trap then second item throws',()=>{
   s=useItem(s,trap,{target:1});assert.equal(s.itemUsedThisTurn,true);
   assert.throws(()=>useItem(s,boots),/已使用道具/);
 });
-test('checkpoint: no +200 without tile12, +200 after, whistle always',()=>{
+test('checkpoint: no +200 without tile10, +200 after, whistle always',()=>{
   let s=createGame({seed:3});s.players[0].pos=0;s.phase='direction';s.pendingSteps=1;
   s=chooseDirection(s,1); // to tile1 territory -> occupy phase, no start bonus yet
   // walk back over start without checkpoint
@@ -106,9 +108,9 @@ test('checkpoint: no +200 without tile12, +200 after, whistle always',()=>{
   assert.equal(s.players[0].pos,0);assert.equal(s.players[0].points,before);
   assert.equal(s.players[0].checkpointCleared,false);
   // pass tile12 then start
-  s=createGame({seed:3});s.players[0].pos=11;s.phase='direction';s.pendingSteps=1;
-  s=chooseDirection(s,1);assert.equal(s.players[0].pos,12);assert.equal(s.players[0].checkpointCleared,true);
-  s.phase='direction';s.pendingSteps=12;s.current=0;const b2=s.players[0].points;
+  s=createGame({seed:3});s.players[0].pos=9;s.phase='direction';s.pendingSteps=1;
+  s=chooseDirection(s,1);assert.equal(s.players[0].pos,10);assert.equal(s.players[0].checkpointCleared,true);
+  s.phase='direction';s.pendingSteps=10;s.current=0;const b2=s.players[0].points;
   s=chooseDirection(s,1);assert.equal(s.players[0].pos,0);assert.ok(s.players[0].points>=b2+200);
   assert.equal(s.players[0].checkpointCleared,false);
   // whistle without checkpoint
@@ -165,8 +167,8 @@ test('regression: aiResolveLanding AI attacks P0 stops at defend, no throw',()=>
   assert.equal(s.pendingDefense.attackerPi,1);
   assert.equal(s.pendingDefense.tileIndex,1);
 });
-test('world assets: 10 iso webp exist',()=>{
-  for(const f of ['sky_backdrop','center_citadel','avatar_p0','avatar_p1','avatar_p2','avatar_p3','pawn_p0','pawn_p1','pawn_p2','pawn_p3'])
+test('world assets: 15 webp exist incl v0.3.0 hand-painted set',()=>{
+  for(const f of ['sky_backdrop','center_citadel','avatar_p0','avatar_p1','avatar_p2','avatar_p3','pawn_p0','pawn_p1','pawn_p2','pawn_p3','island_full','castle_overlay','tower_lv1','tower_lv2','tower_lv3'])
     assert.ok(fs.existsSync(new URL(`../public/world/${f}.webp`,import.meta.url)),f);
 });
 test('lastMover/lastPath recorded for pawn hop animation',()=>{
@@ -187,15 +189,15 @@ test('fortress upgrade Lv1->Lv2->Lv3 costs, toll, value, capture resets',()=>{
   setupTile(s,0,1,'c_fire_fox',1);
   const p0=s.players[0].points;
   s=ownTerritory(s,'upgrade');assert.equal(s.tiles[1].level,2);assert.equal(s.players[0].points,p0-250);
-  // toll at Lv2 single = 350; chain x1.3 with 2 same color
+  // toll at Lv2 single = 350; chain x1.4 with 2 same color
   assert.equal(tollFor(s,s.tiles[1]),350);
   const fires=s.tiles.filter(t=>t.element==='fire'&&t.index!==1);
   fires[0].owner=0;fires[0].level=1;
-  assert.equal(tollFor(s,s.tiles[1]),Math.round(350*1.3));
+  assert.equal(tollFor(s,s.tiles[1]),Math.round(350*1.4));
   // upgrade to Lv3
   s.current=0;s.players[0].pos=1;s.phase='own';const p1=s.players[0].points;
   s=ownTerritory(s,'upgrade');assert.equal(s.tiles[1].level,3);assert.equal(s.players[0].points,p1-450);
-  assert.equal(tollFor(s,s.tiles[1]),Math.round(650*1.3));
+  assert.equal(tollFor(s,s.tiles[1]),Math.round(650*1.4));
   // final value Lv3 resonance 900 (fox fire on fire tile)
   const row=finalStandings(s).find(r=>r.player===0);
   assert.ok(row.landScore>=900);
@@ -292,7 +294,7 @@ test('final fever: last 3 rounds, toll x1.5, three events work',()=>{
   s.tiles[1].owner=1;s.tiles[1].level=3;
   assert.equal(tollFor(s,s.tiles[1]),Math.round(650*1.5));
   // golden_start: preview start bonus 400
-  s.feverEvent='golden_start';s.players[0].pos=22;s.players[0].checkpointCleared=true;
+  s.feverEvent='golden_start';s.players[0].pos=18;s.players[0].checkpointCleared=true;
   assert.equal(previewLanding(s,0,3,1).startBonus,400);
   s.feverEvent='bounty_arena';
   assert.equal(previewLanding(s,0,3,1).startBonus,200);
@@ -322,4 +324,22 @@ test('profile coins/titles + bgm node-safe',()=>{
   assert.equal(titleForCrowns(6),'黃金統領');assert.equal(titleForCrowns(10),'👑 傳說之王');
   assert.equal(BGM_BPM.board,124);assert.equal(BGM_BPM.battle,144);
   assert.doesNotThrow(()=>{startBgm();setBgmMode('battle');setBgmEnabled(false);setBgmEnabled(true);});
+});
+
+test('aiPrepareMove + aiResolveLanding split equals aiTakeTurn, conserved',()=>{
+  for(const seed of [1,7,13,42]){
+    const base=beginTurn(createGame({seed,totalRounds:12,allAI:true}));
+    const prepared=aiPrepareMove(base);
+    assert.ok(prepared.lastMover===0||prepared.current!==0,`seed ${seed} mover`);
+    if(prepared.phase==='landing'){
+      assert.ok(prepared.lastPath.length>=1);
+      assert.ok(prepared.lastRoll>=1);
+      // landing not settled yet: no occupy/own/enemy/quiz phase
+      assert.equal(prepared.pendingTile,prepared.players[prepared.current].pos);
+    }
+    const split=aiResolveLanding(prepared);
+    const whole=aiTakeTurn(base);
+    assert.equal(JSON.stringify(split),JSON.stringify(whole),`seed ${seed} split==whole`);
+    for(let i=0;i<4;i++)assert.equal(totalCards(split,i),30);
+  }
 });
