@@ -239,6 +239,12 @@ export function aiPrepareMove(s0){
   }
   return s;
 }
+// AI three-beat director key: phase deliberately excluded so item->landing
+// transition does not cancel the running director effect.
+export function aiTurnDirectorKey(game,screen){
+  return game&&screen==='game'&&!game.finished&&game.current!==0&&(game.phase==='item'||game.phase==='landing')
+    ?`${game.seed}|${game.round}|${game.current}`:null;
+}
 export function aiTakeTurn(s0){return aiResolveLanding(aiPrepareMove(s0));}
 export function aiResolveLanding(s0){
   let s=s0;

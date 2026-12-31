@@ -1,6 +1,6 @@
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {CARDS,ELEMENTS} from './data/cards.js';
-import {createGame,beginTurn,rollDice,useItem,chooseDirection,previewLanding,tollFor,occupy,ownTerritory,payToll,attackTerritory,resolveDefense,finishCombat,resolveQuiz,aiPrepareMove,aiResolveLanding,cardOf,finalStandings,isFinalFever,FEVER_EVENTS,UPGRADE_COST} from './engine/arena.js';
+import {createGame,beginTurn,rollDice,useItem,chooseDirection,previewLanding,tollFor,occupy,ownTerritory,payToll,attackTerritory,resolveDefense,finishCombat,resolveQuiz,aiPrepareMove,aiResolveLanding,aiTurnDirectorKey,cardOf,finalStandings,isFinalFever,FEVER_EVENTS,UPGRADE_COST} from './engine/arena.js';
 import {startBgm,setBgmEnabled,setBgmMode} from './engine/bgm.js';
 import {profileWithTitle,recordGameResult} from './engine/profile.js';
 import LegendCard from './components/LegendCard.jsx';
@@ -62,7 +62,7 @@ export default function App(){
   const [camMode,setCamMode]=useState('follow');const [manualCam,setManualCam]=useState({zoom:1,x:0,y:0});
   const boardRef=useRef(null);const [boardSize,setBoardSize]=useState({w:0,h:0});
   const gameRef=useRef(null);gameRef.current=game;const speedRef=useRef(1);speedRef.current=speed;
-  const dragRef=useRef(null);const draggedRef=useRef(false);const [profile,setProfile]=useState(()=>profileWithTitle());
+  const dragRef=useRef(null);const draggedRef=useRef(false);const [dragging,setDragging]=useState(false);const [profile,setProfile]=useState(()=>profileWithTitle());
   const recordedRef=useRef('');
   const [anim,setAnim]=useState(null);const animSig=useRef('');
   const me=game?.players[0];const myTurn=game&&!game.finished&&game.current===0;
@@ -95,32 +95,47 @@ export default function App(){
     if(adds.length){setPopups(cur=>[...cur,...adds].slice(-8));
       setTimeout(()=>setPopups(cur=>cur.filter(x=>!adds.some(a=>a.id===x.id))),1150);}
   },[game]);
-  // AI three-beat director: announce+dice -> hop -> resolve+settle
+  // AI three-beat director: announce -> item/dice+hop -> resolve+settle.
+  // aiTurnDirectorKey excludes phase so item->landing keeps this effect alive.
   const aiKeyRef=useRef('');const aiTokenRef=useRef(0);
-  const aiTurnKey=game&&screen==='game'&&!game.finished&&game.current!==0&&(game.phase==='item'||game.phase==='landing')?`${game.seed}|${game.round}|${game.current}|${game.phase}`:null;
+  const aiTurnKey=aiTurnDirectorKey(game,screen);
   useEffect(()=>{if(!aiTurnKey||aiKeyRef.current===aiTurnKey)return;aiKeyRef.current=aiTurnKey;
     const token=++aiTokenRef.current;const alive=()=>aiTokenRef.current===token;
     const wait=ms=>new Promise(r=>setTimeout(r,ms));
+    let rollTimer=null;
     (async()=>{const sp=speedRef.current;
-      const announce=[650,320,140][sp-1],hopMs=[260,160,80][sp-1],settle=[900,450,180][sp-1];
+      const announce=[750,360,140][sp-1],hopMs=[260,160,80][sp-1],settle=[1000,480,180][sp-1];
       const g0=gameRef.current;if(!g0)return;
       const ai=g0.players[g0.current];
-      if(g0.phase==='landing'){const resolved=aiResolveLanding(g0);setGame(resolved);
-        setAiBubble(resolved.log[resolved.log.length-1]);await wait(settle);if(alive())setAiBubble(null);return;}
+      if(g0.phase==='landing'){await wait(settle);if(!alive())return;
+        const resolved=aiResolveLanding(gameRef.current);setGame(resolved);
+        setAiBubble(resolved.phase==='defend'?'⚔️ 敵人攻城！準備防守':resolved.log[resolved.log.length-1]);
+        await wait(settle);if(alive())setAiBubble(null);return;}
+      // beat 1: announce
       setAiBubble(`${['','🔥','🛡️','🧠'][g0.current]} ${ai.name} 嘅回合…`);sfx.click();
       await wait(announce);if(!alive())return;
-      const prepared=aiPrepareMove(gameRef.current);setGame(prepared);
-      setAiBubble(prepared.lastItemUsed?`🃏 ${ai.name} 使用道具！`:`🎲 ${ai.name} 擲出 ${prepared.lastRoll} 點！`);sfx.dice();
+      // beat 2: item/dice + hop
+      const prepared=aiPrepareMove(gameRef.current);
+      if(prepared.finished||prepared.current!==g0.current){
+        // e.g. eagle whistle ends turn early: show result, settle, then apply
+        setAiBubble(prepared.log[prepared.log.length-1]);
+        await wait(settle);if(!alive())return;
+        setGame(prepared);setAiBubble(null);return;
+      }
+      setGame(prepared);setRolling(true);sfx.dice();
+      rollTimer=setTimeout(()=>setRolling(false),580);
+      setAiBubble(prepared.lastItemUsed?`🃏 ${ai.name} 使用道具！`:`🎲 ${ai.name} 擲出 ${prepared.lastRoll} 點！`);
       await wait(announce);if(!alive())return;
       const hops=Math.max(0,(prepared.lastPath?.length||1)-1);
       const reduced=window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
       await wait(reduced?60:hops*hopMs+hopMs);if(!alive())return;
+      // beat 3: resolve + settle
       const resolved=aiResolveLanding(prepared);setGame(resolved);
       setAiBubble(resolved.phase==='defend'?'⚔️ 敵人攻城！準備防守':resolved.log[resolved.log.length-1]);
       await wait(settle);if(!alive())return;
       setAiBubble(null);
     })();
-    return()=>{aiTokenRef.current++;aiKeyRef.current='';};
+    return()=>{aiTokenRef.current++;aiKeyRef.current='';if(rollTimer)clearTimeout(rollTimer);setRolling(false);};
   },[aiTurnKey]);
   useEffect(()=>{if(game?.phase==='combatDone'&&(game.lastCombat?.attackerPi===0||game.lastCombat?.defenderPi===0)&&!anim)setShowCombat(true);},[game?.phase,game?.lastCombat,anim]);
   const act=(fn,sound)=>{try{setGame(g=>fn(g));setSel(null);setSpirit(null);setSupport(null);sound&&sound();}catch(e){alert(e.message);}};
@@ -251,13 +266,19 @@ export default function App(){
       <PlayerHud game={game} i={3} className="hidden lg:flex absolute bottom-2 right-2 z-20 w-[215px]"/>
       {/* board */}
       <div ref={boardRef} className="absolute left-0 right-0 top-[36px] bottom-[210px] lg:top-[22px] lg:bottom-[142px] overflow-hidden"
-        onPointerDown={e=>{dragRef.current={x:e.clientX,y:e.clientY,base:{...camRef}};draggedRef.current=false;}}
+        onPointerDown={e=>{e.currentTarget.setPointerCapture?.(e.pointerId);
+          dragRef.current={x:e.clientX,y:e.clientY,base:{...camRef}};draggedRef.current=false;}}
         onPointerMove={e=>{const d=dragRef.current;if(!d)return;const dx=e.clientX-d.x,dy=e.clientY-d.y;
-          if(Math.abs(dx)+Math.abs(dy)>6){draggedRef.current=true;setCamMode('manual');
-            setManualCam({zoom:d.base.zoom,x:d.base.x+dx,y:d.base.y+dy});}}}
-        onPointerUp={()=>{dragRef.current=null;}}
+          if(Math.abs(dx)+Math.abs(dy)>6){draggedRef.current=true;setDragging(true);setCamMode('manual');
+            const clamp=(v,lo,hi)=>Math.min(hi,Math.max(lo,v));
+            setManualCam({zoom:d.base.zoom,
+              x:clamp(d.base.x+dx,-boardSize.w*d.base.zoom+120,boardSize.w-120),
+              y:clamp(d.base.y+dy,-boardSize.h*d.base.zoom+120,boardSize.h-120)});}}}
+        onPointerUp={()=>{dragRef.current=null;setDragging(false);}}
+        onPointerCancel={()=>{dragRef.current=null;setDragging(false);}}
+        onLostPointerCapture={()=>{dragRef.current=null;setDragging(false);}}
         onClickCapture={e=>{if(draggedRef.current){e.preventDefault();e.stopPropagation();draggedRef.current=false;}}}>
-        <div className={`camera-layer absolute inset-0 ${dragRef.current?'dragging':''}`}
+        <div className={`camera-layer absolute inset-0 ${dragging?'dragging':''}`}
           style={{transform:camTransform,transformOrigin:'0 0'}}>
           <IsoBoard game={game} previews={previews} displayPos={displayPos} hopPi={anim?.pi} popups={popups}
             onPreview={p=>act(g=>chooseDirection(g,p.dir),sfx.coin)}/>
@@ -270,7 +291,7 @@ export default function App(){
         <span className="absolute -bottom-1 text-[11px] font-black text-amber-300">{myTurn&&game.phase==='item'?'🎲 擲骰':game.lastRoll?`${game.lastRoll} 點`:'🎲'}</span>
       </button>
       {/* situational action ribbon */}
-      {needChoice&&<div className="absolute z-30 left-1/2 -translate-x-1/2 bottom-[196px] lg:bottom-[158px] w-[min(640px,94vw)] rpg-parchment rounded-2xl px-3 py-2 max-h-[38dvh] overflow-y-auto thin-scroll">{actionPanel}</div>}
+      {needChoice&&<div className="absolute z-30 left-1/2 -translate-x-1/2 bottom-[198px] lg:bottom-[192px] w-[min(640px,94vw)] rpg-parchment rounded-2xl px-3 py-2 max-h-[34dvh] overflow-y-auto thin-scroll">{actionPanel}</div>}
       {/* fan hand */}
       <div className="absolute z-20 bottom-0 left-1/2 -translate-x-1/2 w-full lg:w-auto max-w-full">
         <div className="text-center text-[11px] font-black text-white drop-shadow-[0_1px_2px_rgba(0,0,0,.8)]">🃏 手牌 {me.hand.length}/6 · 牌庫 {me.deck.length}</div>

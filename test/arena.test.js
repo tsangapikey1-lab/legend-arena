@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {CARDS,CARD_BY_ID} from '../src/data/cards.js';
 import {BOARD_TILES,BOARD_LEN,CHECKPOINT_INDEX,CHAIN_MULT} from '../src/data/board.js';
-import {createGame,beginTurn,rollDice,useItem,chooseDirection,previewLanding,tollFor,occupy,ownTerritory,payToll,attackTerritory,resolveDefense,finishCombat,resolveQuiz,simulateFullGame,totalCards,cardOf,aiResolveLanding,aiPrepareMove,aiTakeTurn,isFinalFever,ensureFeverEvent,finalStandings} from '../src/engine/arena.js';
+import {createGame,beginTurn,rollDice,useItem,chooseDirection,previewLanding,tollFor,occupy,ownTerritory,payToll,attackTerritory,resolveDefense,finishCombat,resolveQuiz,simulateFullGame,totalCards,cardOf,aiResolveLanding,aiPrepareMove,aiTakeTurn,aiTurnDirectorKey,isFinalFever,ensureFeverEvent,finalStandings} from '../src/engine/arena.js';
 import {loadProfile,recordGameResult,titleForCrowns} from '../src/engine/profile.js';
 import {startBgm,setBgmEnabled,setBgmMode,BGM_BPM} from '../src/engine/bgm.js';
 import {resolveCombat,computeDamage,effectiveStats,elementMultiplier} from '../src/engine/combat.js';
@@ -342,4 +342,19 @@ test('aiPrepareMove + aiResolveLanding split equals aiTakeTurn, conserved',()=>{
     assert.equal(JSON.stringify(split),JSON.stringify(whole),`seed ${seed} split==whole`);
     for(let i=0;i<4;i++)assert.equal(totalCards(split,i),30);
   }
+});
+
+test('aiTurnDirectorKey regression: item->landing same key, defend/player change differs',()=>{
+  const base={seed:42,round:3,current:1,finished:false,phase:'item'};
+  const kItem=aiTurnDirectorKey(base,'game');
+  assert.equal(kItem,'42|3|1');
+  // phase transition during three-beat must NOT cancel director
+  assert.equal(aiTurnDirectorKey({...base,phase:'landing'},'game'),kItem);
+  // defend / next player / human turn / finished / lobby all change or clear key
+  assert.equal(aiTurnDirectorKey({...base,phase:'defend'},'game'),null);
+  assert.notEqual(aiTurnDirectorKey({...base,current:2},'game'),kItem);
+  assert.equal(aiTurnDirectorKey({...base,current:0},'game'),null);
+  assert.equal(aiTurnDirectorKey({...base,finished:true},'game'),null);
+  assert.equal(aiTurnDirectorKey(base,'lobby'),null);
+  assert.equal(aiTurnDirectorKey(null,'game'),null);
 });

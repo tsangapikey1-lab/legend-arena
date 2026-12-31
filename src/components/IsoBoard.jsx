@@ -28,13 +28,13 @@ const TOWER_SIZE={1:[76,104],2:[94,98],3:[94,132]};
 
 function Tower({cx,cy,color,guardian,level=1}){
   const[w,h]=TOWER_SIZE[level]||TOWER_SIZE[1];
-  const tx=cx-16,baseY=cy+16,topY=baseY-h;
+  const tx=cx-16,baseY=cy+8,topY=baseY-h;
   return <g pointerEvents="none">
     {level===3&&<ellipse cx={tx} cy={cy+14} rx="52" ry="13" fill="#f5c542" opacity=".5"/>}
     <image href={`./world/tower_lv${level}.webp`} x={tx-w/2} y={topY} width={w} height={h}/>
     <line x1={tx} y1={topY+6} x2={tx} y2={topY-20} stroke="#5c3a1e" strokeWidth="3"/>
     <polygon points={`${tx},${topY-20} ${tx+24},${topY-13} ${tx},${topY-6}`} fill={color} stroke="#fff" strokeWidth="1.2"/>
-    <text x={tx} y={cy+30} textAnchor="middle" fontSize="15" fontWeight="900" fill="#f5c542" stroke="#7c4a03" strokeWidth="0.6">{'★'.repeat(level)}</text>
+    <text x={tx+28} y={topY-9} fontSize="12" fontWeight="900" fill="#fff8e6" stroke="#7c4a03" strokeWidth="2.5" paintOrder="stroke">Lv{level}</text>
     {guardian&&<g>
       <clipPath id={`gclip-${guardian.uid}`}><circle cx={cx+40} cy={cy-34} r="17"/></clipPath>
       <circle cx={cx+40} cy={cy-34} r="19" fill="#f5c542" stroke="#7c4a03" strokeWidth="2"/>
@@ -55,7 +55,7 @@ export default function IsoBoard({game,previews=[],onPreview,displayPos,hopPi,po
     const quad=[[-32,-8],[32,-8],[-32,18],[32,18]];
     const guardian=t.guardianUid?{uid:t.guardianUid,card:cardOf(game,t.guardianUid)}:null;
     const w=TILE_W-7,h=TILE_H-3.5; // 3.5px inset grout gap
-    const nameW=t.name.length*14+22;
+    const nameW=t.name.length*13+18;
     return <g key={t.index} className={prev?'iso-preview':undefined}
       transform={prev?'translate(0,-8)':undefined}
       onClick={prev?()=>onPreview(prev):()=>setHover(hover===t.index?null:t.index)}
@@ -69,16 +69,16 @@ export default function IsoBoard({game,previews=[],onPreview,displayPos,hopPi,po
       <polygon points={dia(cx,cy-4,w*0.62,h*0.62)} fill="url(#gemSheen)" opacity="0.5"/>
       <polyline points={`${cx-w/2},${cy} ${cx},${cy-h/2} ${cx+w/2},${cy}`} fill="none" stroke="#ffffff" strokeWidth="2.6" opacity="0.8"/>
       {prev&&<polygon points={dia(cx,cy,TILE_W+10,TILE_H+10)} fill="none" stroke="#22d3ee" strokeWidth="4" className="iso-preview-ring"/>}
-      <text x={cx} y={cy+2} textAnchor="middle" fontSize="30" pointerEvents="none"
+      <text x={cx} y={cy-6} textAnchor="middle" fontSize="26" pointerEvents="none"
         style={{filter:'drop-shadow(0 2px 2px rgba(0,0,0,.45))'}}>{ICON[t.type==='territory'?t.element:t.type]}</text>
       <g pointerEvents="none">
-        <rect x={cx-nameW/2} y={cy+h/2-4} width={nameW} height="19" rx="9" fill="rgba(62,36,16,.82)" stroke="#f5c542" strokeWidth="1"/>
-        <text x={cx} y={cy+h/2+10} textAnchor="middle" fontSize="12.5" fontWeight="900" fill="#fff8e6">{t.name}</text>
+        <rect x={cx-nameW/2} y={cy+8} width={nameW} height="18" rx="9" fill="rgba(62,36,16,.82)" stroke="#f5c542" strokeWidth="1"/>
+        <text x={cx} y={cy+21} textAnchor="middle" fontSize="12" fontWeight="900" fill="#fff8e6">{t.name}</text>
       </g>
       {t.index===CHECKPOINT_INDEX&&<g pointerEvents="none"><rect x={cx-46} y={cy-64} width="92" height="22" rx="11" fill="#f59e0b" stroke="#fff" strokeWidth="2"/>
         <text x={cx} y={cy-48.5} textAnchor="middle" fontSize="14" fontWeight="900" fill="#451a03">🚩 折返點</text></g>}
       {t.owner!=null&&guardian&&<Tower cx={cx} cy={cy} color={game.players[t.owner].color} guardian={guardian} level={t.level||1}/>}
-      {here.map((pi,k)=>{const[qx,qy]=here.length>1?quad[k]:[0,0];const dx=qx+(guardian?22:0),dy=qy+(guardian?10:0);return <g key={pi} pointerEvents="none"
+      {here.map((pi,k)=>{const[qx,qy]=here.length>1?quad[k]:[0,0];const dx=guardian?qx+28:qx,dy=guardian?qy+6:qy;return <g key={pi} pointerEvents="none"
         className={hopPi===pi?'iso-hop':undefined} style={{transformOrigin:`${cx+dx}px ${cy+dy}px`}}>
         <ellipse cx={cx+dx} cy={cy+dy+8} rx="25" ry="7.5" fill="rgba(0,0,0,.35)"/>
         <image href={`./world/pawn_p${pi}.webp`} x={cx+dx-41} y={cy+dy-74} width="82" height="82"/>
