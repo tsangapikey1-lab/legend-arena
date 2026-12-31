@@ -358,3 +358,18 @@ test('aiTurnDirectorKey regression: item->landing same key, defend/player change
   assert.equal(aiTurnDirectorKey(base,'lobby'),null);
   assert.equal(aiTurnDirectorKey(null,'game'),null);
 });
+
+test('regression: aiResolveLanding never mutates prepared state (prevents React AI freeze)',()=>{
+  for(const [tileIndex,desc] of [[1,'territory'],[6,'quiz'],[3,'supply'],[0,'start']]){
+    const s=beginTurn(createGame({seed:99+tileIndex,totalRounds:12}));
+    s.current=1;s.players[1].pos=tileIndex;s.phase='landing';s.pendingTile=tileIndex;
+    const before=JSON.stringify(s);
+    const keyBefore=aiTurnDirectorKey(s,'game');
+    const resolved=aiResolveLanding(s);
+    assert.equal(JSON.stringify(s),before,`prepared mutated on ${desc}`);
+    assert.equal(s.phase,'landing',`phase mutated on ${desc}`);
+    assert.equal(aiTurnDirectorKey(s,'game'),keyBefore,`director key changed on ${desc}`);
+    assert.notEqual(resolved.current,1,`turn did not advance on ${desc}`);
+  }
+});
+

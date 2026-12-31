@@ -247,7 +247,7 @@ export function aiTurnDirectorKey(game,screen){
 }
 export function aiTakeTurn(s0){return aiResolveLanding(aiPrepareMove(s0));}
 export function aiResolveLanding(s0){
-  let s=s0;
+  let s=clone(s0);
   if(s.phase==='landing')s=settleLanding(s);
   const pi=s.current,p=s.players[pi],tile=s.tiles[p.pos];
   if(s.phase==='quiz')return resolveQuiz(s,next(s)<0.65);
