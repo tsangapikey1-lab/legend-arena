@@ -1,5 +1,6 @@
 import {CARD_BY_ID,DECK_RECIPE} from '../data/cards.js';
-import {BOARD_TILES,FORTRESS_BASE_TOLL,CHAIN_MULT,UPGRADE_COST,FORTRESS_VALUE,CAPTURE_REWARD,CAPTURE_PENALTY} from '../data/board.js';
+import {BOARD_TILES,BOARD_LEN,CHECKPOINT_INDEX,FORTRESS_BASE_TOLL,CHAIN_MULT,UPGRADE_COST,FORTRESS_VALUE,CAPTURE_REWARD,CAPTURE_PENALTY} from '../data/board.js';
+export {BOARD_LEN,CHECKPOINT_INDEX};
 export {UPGRADE_COST};
 import {resolveCombat} from './combat.js';
 
@@ -15,7 +16,7 @@ export const PLAYER_DEFS=[
  {name:'智將阿欣',style:'tactician',isAI:true,color:'#9333ea'},
 ];
 export function createGame({seed=1,totalRounds=12,allAI=false,playerName='冒險者'}={}){
-  const state={seed,rngState:seed>>>0||1,totalRounds,round:1,current:0,phase:'item',pendingSteps:null,pendingTile:null,lastRoll:null,lastPath:[],lastMover:null,lastCombat:null,pendingDefense:null,combatSeq:0,itemUsedThisTurn:false,feverEvent:null,log:[],finished:false,standings:null,instances:{},tiles:clone(BOARD_TILES),players:[]};
+  const state={seed,rngState:seed>>>0||1,totalRounds,round:1,current:0,phase:'item',pendingSteps:null,pendingTile:null,lastRoll:null,lastPath:[],lastMover:null,lastItemUsed:null,lastCombat:null,pendingDefense:null,combatSeq:0,itemUsedThisTurn:false,feverEvent:null,log:[],finished:false,standings:null,instances:{},tiles:clone(BOARD_TILES),players:[]};
   PLAYER_DEFS.forEach((d,pi)=>{
     const uids=DECK_RECIPE.map((cardId,k)=>{const uid=`p${pi}-${k}-${cardId}`;state.instances[uid]={uid,cardId,owner:pi};return uid;});
     shuffle(state,uids);
@@ -48,15 +49,15 @@ export function tollFor(s,tile){
   if(tile.owner==null)return 0;
   const n=s.tiles.filter(t=>t.type==='territory'&&t.owner===tile.owner&&t.element===tile.element).length;
   const base=FORTRESS_BASE_TOLL[tile.level||1]||150;
-  const chain=CHAIN_MULT[Math.min(4,Math.max(1,n))]||1;
+  const chain=CHAIN_MULT[Math.min(3,Math.max(1,n))]||1;
   const fever=isFinalFever(s)?1.5:1;
   return Math.round(base*chain*fever);
 }
 export function previewLanding(s,pi,steps,dir){
   let pos=s.players[pi].pos,passStart=false,passesStart=false,passesCheckpoint=false;
   let checkpointCleared=!!s.players[pi].checkpointCleared;const path=[];
-  for(let k=0;k<steps;k++){pos=(pos+dir+24)%24;path.push(pos);
-    if(pos===12){passesCheckpoint=true;checkpointCleared=true;}
+  for(let k=0;k<steps;k++){pos=(pos+dir+BOARD_LEN)%BOARD_LEN;path.push(pos);
+    if(pos===CHECKPOINT_INDEX){passesCheckpoint=true;checkpointCleared=true;}
     if(pos===0){passesStart=true;if(checkpointCleared){passStart=true;checkpointCleared=false;}}}
   const tile=s.tiles[pos];
   return {dir,steps,pos,path,passStart,passesStart,passesCheckpoint,checkpointCleared,startBonus:passStart?startBonusFor(s):0,tile,toll:tile.type==='territory'&&tile.owner!=null&&tile.owner!==pi?tollFor(s,tile):0};
@@ -66,14 +67,14 @@ export function useItem(s0,uid,{steps=null,target=null}={}){
   const s=clone(s0),pi=s.current,p=s.players[pi],card=cardOf(s,uid);
   if(s.itemUsedThisTurn)throw new Error('本回合已使用道具');
   if(s.phase!=='item'||card.type!=='item'||!p.hand.includes(uid))throw new Error('invalid item use');
-  s.itemUsedThisTurn=true;removeFromHand(s,pi,uid);
+  s.itemUsedThisTurn=true;s.lastItemUsed=card.id;removeFromHand(s,pi,uid);
   if(card.id==='i_speed_boots'){const roll=1+ri(s,6);s.lastRoll=roll;s.pendingSteps=roll*2;s.phase='direction';s.log.push(`${p.name} 用疾風快靴：${roll}×2=${roll*2} 步。`);}
   else if(card.id==='i_wind_compass'){const n=Math.min(6,Math.max(1,steps||1));s.lastRoll=n;s.pendingSteps=n;s.phase='direction';s.log.push(`${p.name} 用精準風向儀：自選 ${n} 步。`);}
   else if(card.id==='i_mud_trap'){const t=target??((pi+1)%4);s.players[t].skipNext=true;s.log.push(`${p.name} 對 ${s.players[t].name} 放泥濘陷阱。`);returnToDeck(s,uid);return s;}
   else if(card.id==='i_eagle_whistle'){p.pos=0;p.points+=200;p.checkpointCleared=false;const drew=drawCard(s,pi);s.lastPath=[0];s.lastMover=pi;s.log.push(drew?`${p.name} 飛鷹召還返起點 +200 點並抽 1 張卡。`:`${p.name} 飛鷹召還返起點 +200 點，手牌已滿（6/6），未再抽卡。`);returnToDeck(s,uid);return endTurn(s);}
   returnToDeck(s,uid);return s;
 }
-export function chooseDirection(s0,dir){
+export function chooseDirection(s0,dir,{deferLanding=false}={}){
   const s=clone(s0),pi=s.current,p=s.players[pi];
   if(s.phase!=='direction')throw new Error('not direction phase');
   const prev=previewLanding(s,pi,s.pendingSteps,dir);
@@ -83,6 +84,7 @@ export function chooseDirection(s0,dir){
   else if(prev.passesStart)s.log.push(`${p.name} 未過折返點，經過起點不派 +200。`);
   s.log.push(`${p.name} ${dir>0?'順時針 ↻':'逆時針 ↺'} 行 ${prev.steps} 步到「${prev.tile.name}」。`);
   s.pendingSteps=null;s.pendingTile=prev.pos;
+  if(deferLanding){s.phase='landing';return s;}
   return settleLanding(s);
 }
 function settleLanding(s){
@@ -215,17 +217,16 @@ export function totalCards(s,pi){const p=s.players[pi];return p.deck.length+p.ha
 function bestCharacter(s,pi,tile=null){const chars=s.players[pi].hand.filter(u=>cardOf(s,u).type==='character');if(!chars.length)return null;
   const score=u=>{const c=cardOf(s,u);let v=c.hp+c.atk*1.4+c.def+c.spd*3;if(tile&&c.element===tile.element)v+=40;return v;};
   return chars.sort((a,b)=>score(b)-score(a))[0];}
-export function aiTakeTurn(s0){
+export function aiPrepareMove(s0){
   let s=clone(s0);const pi=s.current,p=s.players[pi];
-  // item phase
+  s.lastItemUsed=null;
   const items=p.hand.filter(u=>cardOf(s,u).type==='item');
   const style=p.style;
-  let used=false;
   if(items.length&&(style==='tactician'||next(s)<0.45)){
     const uid=items[0],card=cardOf(s,uid);
-    if(card.id==='i_mud_trap'){const target=s.players.map((x,i)=>[x.points,i]).filter(([,i])=>i!==pi).sort((a,b)=>b[0]-a[0])[0][1];s=useItem(s,uid,{target});used=true;}
-    else if(card.id==='i_wind_compass'){s=useItem(s,uid,{steps:1+ri(s,6)});used=true;}
-    else{s=useItem(s,uid);used=true;if(s.finished||s.current!==pi)return s;}
+    if(card.id==='i_mud_trap'){const target=s.players.map((x,i)=>[x.points,i]).filter(([,i])=>i!==pi).sort((a,b)=>b[0]-a[0])[0][1];s=useItem(s,uid,{target});}
+    else if(card.id==='i_wind_compass'){s=useItem(s,uid,{steps:1+ri(s,6)});}
+    else{s=useItem(s,uid);if(s.finished||s.current!==pi)return s;}
   }
   if(s.phase==='item')s=rollDice(s);
   if(s.phase==='direction'){
@@ -234,12 +235,21 @@ export function aiTakeTurn(s0){
       if(t.type==='territory'){if(t.owner==null)v+=style==='collector'&&s.tiles.some(x=>x.owner===pi&&x.element===t.element)?260:180;else if(t.owner===pi)v+=80;else v+=style==='aggressive'?60:-o.toll;}
       if(t.type==='quiz')v+=70;if(t.type==='supply')v+=120;return v;};
     const dir=value(opts[0])>=value(opts[1])?1:-1;
-    s=chooseDirection(s,dir);
+    s=chooseDirection(s,dir,{deferLanding:true});
   }
-  return aiResolveLanding(s);
+  return s;
 }
+// AI three-beat director key: phase deliberately excluded so item->landing
+// transition does not cancel the running director effect.
+export function aiTurnDirectorKey(game,screen){
+  return game&&screen==='game'&&!game.finished&&game.current!==0&&(game.phase==='item'||game.phase==='landing')
+    ?`${game.seed}|${game.round}|${game.current}`:null;
+}
+export function aiTakeTurn(s0){return aiResolveLanding(aiPrepareMove(s0));}
 export function aiResolveLanding(s0){
-  let s=s0;const pi=s.current,p=s.players[pi],tile=s.tiles[p.pos];
+  let s=s0;
+  if(s.phase==='landing')s=settleLanding(s);
+  const pi=s.current,p=s.players[pi],tile=s.tiles[p.pos];
   if(s.phase==='quiz')return resolveQuiz(s,next(s)<0.65);
   if(s.phase==='occupy'){const uid=bestCharacter(s,pi,tile);return occupy(s,uid);}
   if(s.phase==='own'){

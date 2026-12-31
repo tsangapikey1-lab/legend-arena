@@ -1,10 +1,10 @@
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {CARDS,ELEMENTS} from './data/cards.js';
-import {createGame,beginTurn,rollDice,useItem,chooseDirection,previewLanding,tollFor,occupy,ownTerritory,payToll,attackTerritory,resolveDefense,finishCombat,resolveQuiz,aiTakeTurn,cardOf,finalStandings,isFinalFever,FEVER_EVENTS,UPGRADE_COST} from './engine/arena.js';
+import {createGame,beginTurn,rollDice,useItem,chooseDirection,previewLanding,tollFor,occupy,ownTerritory,payToll,attackTerritory,resolveDefense,finishCombat,resolveQuiz,aiPrepareMove,aiResolveLanding,aiTurnDirectorKey,cardOf,finalStandings,isFinalFever,FEVER_EVENTS,UPGRADE_COST} from './engine/arena.js';
 import {startBgm,setBgmEnabled,setBgmMode} from './engine/bgm.js';
 import {profileWithTitle,recordGameResult} from './engine/profile.js';
 import LegendCard from './components/LegendCard.jsx';
-import IsoBoard from './components/IsoBoard.jsx';
+import IsoBoard,{centerOf} from './components/IsoBoard.jsx';
 import Dice3D from './components/Dice3D.jsx';
 import {sfx,setMuted} from './engine/sfx.js';
 
@@ -15,8 +15,8 @@ function Rules({onClose}){return <div className="fixed inset-0 bg-black/50 grid 
   <ul className="list-disc pl-5 space-y-1">
     <li>4 人對局 8／12 回合，每人 2,000 點、30 張卡組、起始 5 手牌（上限 6）。</li>
     <li>回合：抽 1 卡 → 可用 1 張道具 → 擲骰 → <b>揀順時針／逆時針方向</b>移動（可直接點棋盤發光落點）。</li>
-    <li>先過 🚩 折返點（Tile 12）再經起點先 +200（飛鷹召還哨例外）；補給驛站 +120 抽 1 卡；智能地域 5 秒挑戰 +180／-100。</li>
-    <li>空地派角色卡佔領 +50；自己領地領收益 +80、換駐守，或升級要塞 Lv2（250 點）／Lv3（450 點，守軍加成、通行費 350／650、終局估值 450／800）。通行費 = 要塞基礎費 × 同色連鎖倍率（1／1.3／1.65／2.1），終盤再 ×1.5；或攻城決鬥，攻破後要塞重置 Lv1。</li>
+    <li>先過 🚩 折返點（北門 Tile 10）再經起點先 +200（飛鷹召還哨例外）；補給驛站 +120 抽 1 卡；智能地域 5 秒挑戰 +180／-100。</li>
+    <li>空地派角色卡佔領 +50；自己領地領收益 +80、換駐守，或升級要塞 Lv2（250 點）／Lv3（450 點，守軍加成、通行費 350／650、終局估值 450／800）。通行費 = 要塞基礎費 × 同色連鎖倍率（1／1.4／2.0，3 格獨佔），終盤再 ×1.5；或攻城決鬥，攻破後要塞重置 Lv1。</li>
     <li>12 隻角色各有招牌被動絕技（卡面 ⚡ 標示）；AI 攻城時底牌暗蓋，開戰同時翻牌揭曉。</li>
     <li>最後 3 回合 🔥 終盤決戰：隨機全場奇遇（黃金起點 +400／元素狂潮相剋 ×1.45／豪賭擂台攻城 +200）。</li>
     <li>AI 攻打你領地時有防守準備，可揀精靈＋輔助迎戰。</li>
@@ -58,12 +58,16 @@ export default function App(){
   const [compass,setCompass]=useState(3);const [speed,setSpeed]=useState(1);const [mutedUi,setMutedUi]=useState(false);const [rules,setRules]=useState(false);
   const [showCombat,setShowCombat]=useState(false);const [playerName,setPlayerName]=useState('冒險者');const [preview,setPreview]=useState(null);
   const [logOpen,setLogOpen]=useState(false);const [rolling,setRolling]=useState(false);
-  const [bgmOn,setBgmOn]=useState(true);const [profile,setProfile]=useState(()=>profileWithTitle());
+  const [bgmOn,setBgmOn]=useState(true);const [aiBubble,setAiBubble]=useState(null);const [popups,setPopups]=useState([]);
+  const [camMode,setCamMode]=useState('follow');const [manualCam,setManualCam]=useState({zoom:1,x:0,y:0});
+  const boardRef=useRef(null);const [boardSize,setBoardSize]=useState({w:0,h:0});
+  const gameRef=useRef(null);gameRef.current=game;const speedRef=useRef(1);speedRef.current=speed;
+  const dragRef=useRef(null);const draggedRef=useRef(false);const [dragging,setDragging]=useState(false);const [profile,setProfile]=useState(()=>profileWithTitle());
   const recordedRef=useRef('');
   const [anim,setAnim]=useState(null);const animSig=useRef('');
   const me=game?.players[0];const myTurn=game&&!game.finished&&game.current===0;
   const start=()=>{const s=beginTurn(createGame({seed:Math.floor(Math.random()*1e9),totalRounds:rounds,playerName:playerName.trim()||'冒險者'}));animSig.current='';setAnim(null);setGame(s);setScreen('game');setSel(null);setSpirit(null);setSupport(null);sfx.win();};
-  // pawn hop animation along game.lastPath (~150ms/tile), then action ribbon appears
+  // pawn hop animation along game.lastPath (player 250ms/tile, AI 260ms/tile at 1x)
   useEffect(()=>{
     if(!game||game.lastMover==null||!game.lastPath||game.lastPath.length<2)return;
     const sig=`${game.lastMover}|${game.lastPath.join(',')}|${game.log.length}`;
@@ -71,17 +75,75 @@ export default function App(){
     if(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)return;
     let idx=0;setAnim({pi:game.lastMover,pos:game.lastPath[0]});
     const t=setInterval(()=>{idx++;if(idx>=game.lastPath.length){clearInterval(t);setAnim(null);return;}
-      setAnim({pi:game.lastMover,pos:game.lastPath[idx]});sfx.step();},150);
+      setAnim({pi:game.lastMover,pos:game.lastPath[idx]});sfx.step();},[game.lastMover===0?250:260,160,80][speedRef.current-1]);
     return()=>clearInterval(t);
   },[game]);
   useEffect(()=>{const kick=()=>startBgm();window.addEventListener('pointerdown',kick,{once:true});return()=>window.removeEventListener('pointerdown',kick);},[]);
   useEffect(()=>{setBgmMode(showCombat||(game&&isFinalFever(game))?'battle':'board');},[showCombat,game?.round,game?.finished]);
   useEffect(()=>{if(game?.finished&&game.standings){const key=`${game.seed}-${game.totalRounds}-${game.standings[0].total}`;
     if(recordedRef.current!==key){recordedRef.current=key;const rank=game.standings.findIndex(r=>r.player===0)+1;setProfile(recordGameResult(rank));}}},[game?.finished]);
-  useEffect(()=>{if(!game||game.finished||game.current===0||game.phase==='defend'||anim)return;if(game.phase==='combatDone'&&(game.lastCombat?.attackerPi===0||game.lastCombat?.defenderPi===0))return;const t=setTimeout(()=>{setGame(g=>g&&g.current!==0&&!g.finished&&g.phase!=='defend'?aiTakeTurn(g):g);sfx.click();},speed===1?600:280);return()=>clearTimeout(t);},[game,speed,anim]);
+  // board container size for camera math
+  useEffect(()=>{const el=boardRef.current;if(!el)return;const ro=new ResizeObserver(()=>setBoardSize({w:el.clientWidth,h:el.clientHeight}));ro.observe(el);setBoardSize({w:el.clientWidth,h:el.clientHeight});return()=>ro.disconnect();},[screen]);
+  // floating popups from state diffs
+  const prevGameRef=useRef(null);
+  useEffect(()=>{const prev=prevGameRef.current;prevGameRef.current=game;if(!game||!prev||prev.seed!==game.seed)return;
+    const adds=[];const stamp=Date.now()+Math.random();
+    game.players.forEach((pl,i)=>{const d=pl.points-prev.players[i].points;
+      if(d!==0)adds.push({id:`${stamp}-p${i}`,tile:pl.pos,text:`${d>0?'+':''}${d}!`,color:d>0?'#f59e0b':'#dc2626'});
+      if(!prev.players[i].checkpointCleared&&pl.checkpointCleared)adds.push({id:`${stamp}-c${i}`,tile:10,text:'🚩 折返旗！',color:'#f59e0b'});});
+    game.tiles.forEach((t,i)=>{if((t.level||0)>(prev.tiles[i].level||0)&&t.level>1)adds.push({id:`${stamp}-t${i}`,tile:i,text:`🏰 Lv${t.level}!`,color:'#f5c542'});});
+    if(adds.length){setPopups(cur=>[...cur,...adds].slice(-8));
+      setTimeout(()=>setPopups(cur=>cur.filter(x=>!adds.some(a=>a.id===x.id))),1150);}
+  },[game]);
+  // AI three-beat director: announce -> item/dice+hop -> resolve+settle.
+  // aiTurnDirectorKey excludes phase so item->landing keeps this effect alive.
+  const aiKeyRef=useRef('');const aiTokenRef=useRef(0);
+  const aiTurnKey=aiTurnDirectorKey(game,screen);
+  useEffect(()=>{if(!aiTurnKey||aiKeyRef.current===aiTurnKey)return;aiKeyRef.current=aiTurnKey;
+    const token=++aiTokenRef.current;const alive=()=>aiTokenRef.current===token;
+    const wait=ms=>new Promise(r=>setTimeout(r,ms));
+    let rollTimer=null;
+    (async()=>{const sp=speedRef.current;
+      const announce=[750,360,140][sp-1],hopMs=[260,160,80][sp-1],settle=[1000,480,180][sp-1];
+      const g0=gameRef.current;if(!g0)return;
+      const ai=g0.players[g0.current];
+      if(g0.phase==='landing'){await wait(settle);if(!alive())return;
+        const resolved=aiResolveLanding(gameRef.current);
+        if(resolved.phase==='defend'){setGame(resolved);setAiBubble(null);return;}
+        setAiBubble(resolved.log[resolved.log.length-1]);
+        await wait(settle);if(!alive())return;
+        setGame(resolved);setAiBubble(null);return;}
+      // beat 1: announce
+      setAiBubble(`${['','🔥','🛡️','🧠'][g0.current]} ${ai.name} 嘅回合…`);sfx.click();
+      await wait(announce);if(!alive())return;
+      // beat 2: item/dice + hop
+      const prepared=aiPrepareMove(gameRef.current);
+      if(prepared.finished||prepared.current!==g0.current){
+        // e.g. eagle whistle ends turn early: show result, settle, then apply
+        setAiBubble(prepared.log[prepared.log.length-1]);
+        await wait(settle);if(!alive())return;
+        setGame(prepared);setAiBubble(null);return;
+      }
+      setGame(prepared);setRolling(true);sfx.dice();
+      rollTimer=setTimeout(()=>setRolling(false),580);
+      setAiBubble(prepared.lastItemUsed?`🃏 ${ai.name} 使用道具！`:`🎲 ${ai.name} 擲出 ${prepared.lastRoll} 點！`);
+      await wait(announce);if(!alive())return;
+      const hops=Math.max(0,(prepared.lastPath?.length||1)-1);
+      const reduced=window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      await wait(reduced?60:hops*hopMs+hopMs);if(!alive())return;
+      // beat 3: show result + settle BEFORE applying, so switching current
+      // does not trigger cleanup and skip the landing pause / bubble clear
+      const resolved=aiResolveLanding(prepared);
+      if(resolved.phase==='defend'){setGame(resolved);setAiBubble(null);return;}
+      setAiBubble(resolved.log[resolved.log.length-1]);
+      await wait(settle);if(!alive())return;
+      setGame(resolved);setAiBubble(null);
+    })();
+    return()=>{aiTokenRef.current++;aiKeyRef.current='';if(rollTimer)clearTimeout(rollTimer);setRolling(false);setAiBubble(null);};
+  },[aiTurnKey]);
   useEffect(()=>{if(game?.phase==='combatDone'&&(game.lastCombat?.attackerPi===0||game.lastCombat?.defenderPi===0)&&!anim)setShowCombat(true);},[game?.phase,game?.lastCombat,anim]);
   const act=(fn,sound)=>{try{setGame(g=>fn(g));setSel(null);setSpirit(null);setSupport(null);sound&&sound();}catch(e){alert(e.message);}};
-  const doRoll=()=>{setRolling(true);act(g=>rollDice(g),sfx.dice);setTimeout(()=>setRolling(false),440);};
+  const doRoll=()=>{setRolling(true);act(g=>rollDice(g),sfx.dice);setTimeout(()=>setRolling(false),580);};
   const handCards=useMemo(()=>me?me.hand.map(uid=>({uid,card:cardOf(game,uid)})):[],[game]);
 
   if(screen==='lobby')return <div className="min-h-screen text-[#3e2410]" style={SKY}>
@@ -108,14 +170,14 @@ export default function App(){
       </section>
       <h2 className="font-black text-2xl mt-6 mb-3 text-white drop-shadow-[0_2px_3px_rgba(0,0,0,.6)]">🖼️ 首發 24 卡賞畫圖鑑</h2>
       <div className="flex flex-wrap gap-3 justify-center sm:justify-start">{CARDS.map(c=><LegendCard key={c.id} card={c} size="sm" onClick={()=>setPreview(c)} onPreview={setPreview}/>)}</div>
-      <p className="text-xs font-bold text-white/90 drop-shadow mt-4">《傳說擂台 Legend Arena》原創品牌與卡名美術 · v0.2.1</p>
+      <p className="text-xs font-bold text-white/90 drop-shadow mt-4">《傳說擂台 Legend Arena》原創品牌與卡名美術 · v0.3.0</p>
     </div>{rules&&<Rules onClose={()=>setRules(false)}/>}{preview&&<CardPreview card={preview} onClose={()=>setPreview(null)}/>}</div>;
 
   const tile=game.tiles[me.pos];
-  const previews=game.phase==='direction'&&myTurn&&!anim?[1,-1].map(d=>previewLanding(game,0,game.pendingSteps,d)):[];
+  const previews=game.phase==='direction'&&myTurn&&!anim&&!rolling?[1,-1].map(d=>previewLanding(game,0,game.pendingSteps,d)):[];
   const selCard=sel?cardOf(game,sel):null;
   const displayPos=game.players.map((p,i)=>anim&&anim.pi===i?anim.pos:p.pos);
-  const needChoice=!anim&&(game.finished||game.phase==='defend'||(myTurn&&((game.phase==='item'&&selCard?.type==='item')||['direction','occupy','own','enemy'].includes(game.phase))));
+  const needChoice=!anim&&!rolling&&(game.finished||game.phase==='defend'||(myTurn&&((game.phase==='item'&&selCard?.type==='item')||['direction','occupy','own','enemy'].includes(game.phase))));
 
   const actionPanel=game.finished?<div className="text-center"><h2 className="font-black text-2xl">👑 傳說之王：{game.standings[0].name}</h2>
       <div className="mt-2 space-y-1">{game.standings.map((r,i)=><div key={r.player} className="flex justify-between gap-3 font-bold bg-white/70 rounded px-3 py-1 text-xs sm:text-sm"><span>{i+1}. {r.name}</span><span>點數 {r.points} + 領地 {r.lands} 格（{r.landScore}）· 勝場 {r.wins} = <b>{r.total}</b></span></div>)}</div>
@@ -132,7 +194,7 @@ export default function App(){
           <button className="rpg-btn px-5 py-2" onClick={doRoll}>🎲 擲骰 1–6</button>
           {game.itemUsedThisTurn?<span className="font-black text-violet-800">本回合已使用道具，請擲骰</span>:selCard?.type==='item'&&<>{selCard.id==='i_wind_compass'&&<span className="font-bold">步數 <input type="number" min="1" max="6" value={compass} onChange={e=>setCompass(+e.target.value)} className="w-14 border-2 border-[#b47b1e] rounded px-1 bg-white/80"/></span>}
             {selCard.id==='i_mud_trap'&&game.players.map((p,i)=>i>0&&<button key={i} className="rpg-btn-wood px-2 py-1 text-sm" onClick={()=>act(g=>useItem(g,sel,{target:i}),sfx.click)}>陷阱→{p.name}</button>)}
-            {selCard.id!=='i_mud_trap'&&<button className="rpg-btn px-4 py-2" onClick={()=>{setRolling(true);act(g=>useItem(g,sel,{steps:compass}),sfx.dice);setTimeout(()=>setRolling(false),440);}}>使用「{selCard.name}」</button>}</>}
+            {selCard.id!=='i_mud_trap'&&<button className="rpg-btn px-4 py-2" onClick={()=>{setRolling(true);act(g=>useItem(g,sel,{steps:compass}),sfx.dice);setTimeout(()=>setRolling(false),580);}}>使用「{selCard.name}」</button>}</>}
         </div><p className="text-xs font-bold opacity-70 mt-1">撳手牌中嘅道具卡揀選，或直接擲骰出發</p></div>
     :game.phase==='direction'?<div><b>🧭 擲出 {game.pendingSteps} 步！點棋盤發光落點，或揀方向：</b>
         <div className="flex gap-2 mt-2">{previews.map(p=><button key={p.dir} onClick={()=>act(g=>chooseDirection(g,p.dir),sfx.coin)}
@@ -152,15 +214,39 @@ export default function App(){
         <button disabled={selCard?.type!=='character'} className="rpg-btn px-4 py-2" onClick={()=>act(g=>attackTerritory(g,sel,{attackerSpiritUid:spirit,attackerSupportUid:support}),sfx.hit)}>派「{selCard?.name||'—'}」攻城！</button></div></div>
     :<b>結算中…</b>;
 
+  // camera: follow current/moving pawn, pull back for direction choice
+  const isMobile=typeof window!=='undefined'&&window.innerWidth<1024;
+  let camTransform='none';const camRef={x:0,y:0,zoom:1};
+  if(boardSize.w>0&&boardSize.h>0){
+    const scale=Math.min(boardSize.w/1200,boardSize.h/840);
+    const offX=(boardSize.w-1200*scale)/2,offY=(boardSize.h-840*scale)/2;
+    let fx,fy;
+    if(game.phase==='direction'&&previews.length){
+      const pts=[centerOf(me.pos),...previews.map(pv=>centerOf(pv.pos))];
+      fx=pts.reduce((a,c)=>a+c.cx,0)/pts.length;fy=pts.reduce((a,c)=>a+c.cy,0)/pts.length;
+    }else{const c=centerOf(anim?anim.pos:game.players[game.current].pos);fx=c.cx;fy=c.cy;}
+    const zoom=camMode==='pano'?1:camMode==='manual'?manualCam.zoom
+      :(game.phase==='direction'?(isMobile?1.40:1.10):(isMobile?1.95:1.35));
+    camRef.zoom=zoom;
+    if(camMode==='manual'){camRef.x=manualCam.x;camRef.y=manualCam.y;}
+    else if(camMode==='follow'){camRef.x=boardSize.w/2-(offX+fx*scale)*zoom;camRef.y=boardSize.h/2-(offY+fy*scale)*zoom;}
+    camTransform=`translate(${camRef.x}px,${camRef.y}px) scale(${zoom})`;
+  }
+  const zoomBy=d=>{const z=Math.min(2.4,Math.max(0.95,camRef.zoom+d));
+    const cx=boardSize.w/2,cy=boardSize.h/2,k=z/camRef.zoom;
+    setManualCam({zoom:z,x:cx-(cx-camRef.x)*k,y:cy-(cy-camRef.y)*k});setCamMode('manual');};
   return <div className="h-[100dvh] overflow-hidden flex flex-col text-[#3e2410]" style={SKY}>
     <header className="rpg-wood h-[42px] shrink-0 flex items-center gap-1.5 sm:gap-2 px-2 sm:px-3 rounded-none border-x-0 border-t-0 z-40">
-      <b className="text-sm sm:text-base text-amber-300 whitespace-nowrap">🏟️ 傳說擂台</b>
-      <span className="font-black text-xs sm:text-sm whitespace-nowrap">第 {Math.min(game.round,game.totalRounds)}/{game.totalRounds} 回合</span>
+      <b className="text-sm sm:text-base text-amber-300 whitespace-nowrap">🏟️<span className="hidden sm:inline"> 傳說擂台</span></b>
+      <span className="font-black text-xs sm:text-sm whitespace-nowrap">{Math.min(game.round,game.totalRounds)}/{game.totalRounds}<span className="hidden sm:inline"> 回合</span></span>
       <span className="hidden md:inline text-xs font-black bg-black/25 rounded-full px-2 py-0.5">🔥&gt;🌿&gt;💨&gt;💧&gt;🔥</span>
       {isFinalFever(game)&&<span className="fever-badge text-[11px] sm:text-xs font-black rounded-full px-2 py-0.5 whitespace-nowrap">🔥 終盤決戰 ×1.5{game.feverEvent?` · ${FEVER_EVENTS[game.feverEvent].name}`:''}</span>}
       <span className="hidden sm:inline text-xs font-bold truncate">{game.finished?'對局結束':game.phase==='defend'?'⚔️ 敵人攻城！':`輪到 ${game.players[game.current].name}`}</span>
       <div className="ml-auto flex gap-1 text-xs sm:text-sm shrink-0">
-        <button className="rpg-btn-wood px-1.5 sm:px-2 py-0.5" onClick={()=>setSpeed(speed===1?2:1)}>AI {speed}×</button>
+        <button className="rpg-btn-wood px-1.5 sm:px-2 py-0.5" aria-label="AI 速度" onClick={()=>setSpeed(speed%3+1)}>{speed}×<span className="hidden sm:inline"> {['電影','標準','疾速'][speed-1]}</span></button>
+        <button className="rpg-btn-wood px-1.5 sm:px-2 py-0.5" aria-label="鏡頭追蹤或全景" onClick={()=>setCamMode(camMode==='follow'?'pano':'follow')}>{camMode==='follow'?'🗺️':'🔍'}<span className="hidden sm:inline"> {camMode==='follow'?'全景':'追蹤'}</span></button>
+        <button className="rpg-btn-wood px-1.5 sm:px-2 py-0.5" aria-label="放大" onClick={()=>zoomBy(0.2)}>＋</button>
+        <button className="rpg-btn-wood px-1.5 sm:px-2 py-0.5" aria-label="縮小" onClick={()=>zoomBy(-0.2)}>－</button>
         <button className="rpg-btn-wood px-1.5 sm:px-2 py-0.5" aria-label="BGM 開關" onClick={()=>{const v=!bgmOn;setBgmOn(v);setBgmEnabled(v);}}>{bgmOn?'🎵':'🎵̶'}<span className="hidden sm:inline"> BGM</span></button>
         <button className="rpg-btn-wood px-1.5 sm:px-2 py-0.5" aria-label={mutedUi?'取消靜音':'靜音'} onClick={()=>{const m=!mutedUi;setMutedUi(m);setMuted(m);}}>{mutedUi?'🔇':'🔊'}</button>
         <button className="rpg-btn-wood px-1.5 sm:px-2 py-0.5" aria-label="戰報" onClick={()=>setLogOpen(!logOpen)}>📜<span className="hidden sm:inline"> 戰報</span></button>
@@ -176,16 +262,29 @@ export default function App(){
 
     <main className="relative flex-1 min-h-0">
       {/* latest action banner */}
-      <div className="absolute top-1.5 left-1/2 -translate-x-1/2 z-30 rpg-parchment rounded-full px-3 py-1 text-xs sm:text-sm font-black max-w-[92%] truncate pointer-events-none">{myTurn&&game.phase==='item'&&selCard?.type!=='item'&&!anim?'🎲 撳金色大骰仔擲骰，或點下方手牌使用道具卡':game.log[game.log.length-1]}</div>
+      <div className="absolute top-1.5 left-1/2 -translate-x-1/2 z-30 rpg-parchment rounded-full px-3 py-1 text-xs sm:text-sm font-black max-w-[92%] truncate pointer-events-none">{aiBubble||(myTurn&&game.phase==='item'&&selCard?.type!=='item'&&!anim?'🎲 撳金色大骰仔擲骰，或點下方手牌使用道具卡':game.log[game.log.length-1])}</div>
       {/* desktop corner HUDs */}
       <PlayerHud game={game} i={0} className="hidden lg:flex absolute top-2 left-2 z-20 w-[215px]"/>
       <PlayerHud game={game} i={1} className="hidden lg:flex absolute top-2 right-2 z-20 w-[215px]"/>
       <PlayerHud game={game} i={2} className="hidden lg:flex absolute bottom-2 left-2 z-20 w-[215px]"/>
       <PlayerHud game={game} i={3} className="hidden lg:flex absolute bottom-2 right-2 z-20 w-[215px]"/>
       {/* board */}
-      <div className="absolute left-0 right-0 top-[36px] bottom-[210px] lg:top-[22px] lg:bottom-[142px] flex items-center justify-center px-1">
-        <div className="h-full w-full max-w-[1180px]">
-          <IsoBoard game={game} previews={previews} displayPos={displayPos} hopPi={anim?.pi}
+      <div ref={boardRef} className="absolute left-0 right-0 top-[36px] bottom-[210px] lg:top-[22px] lg:bottom-[142px] overflow-hidden"
+        onPointerDown={e=>{e.currentTarget.setPointerCapture?.(e.pointerId);
+          dragRef.current={x:e.clientX,y:e.clientY,base:{...camRef}};draggedRef.current=false;}}
+        onPointerMove={e=>{const d=dragRef.current;if(!d)return;const dx=e.clientX-d.x,dy=e.clientY-d.y;
+          if(Math.abs(dx)+Math.abs(dy)>6){draggedRef.current=true;setDragging(true);setCamMode('manual');
+            const clamp=(v,lo,hi)=>Math.min(hi,Math.max(lo,v));
+            setManualCam({zoom:d.base.zoom,
+              x:clamp(d.base.x+dx,-boardSize.w*d.base.zoom+120,boardSize.w-120),
+              y:clamp(d.base.y+dy,-boardSize.h*d.base.zoom+120,boardSize.h-120)});}}}
+        onPointerUp={()=>{dragRef.current=null;setDragging(false);}}
+        onPointerCancel={()=>{dragRef.current=null;setDragging(false);}}
+        onLostPointerCapture={()=>{dragRef.current=null;setDragging(false);}}
+        onClickCapture={e=>{if(draggedRef.current){e.preventDefault();e.stopPropagation();draggedRef.current=false;}}}>
+        <div className={`camera-layer absolute inset-0 ${dragging?'dragging':''}`}
+          style={{transform:camTransform,transformOrigin:'0 0'}}>
+          <IsoBoard game={game} previews={previews} displayPos={displayPos} hopPi={anim?.pi} popups={popups}
             onPreview={p=>act(g=>chooseDirection(g,p.dir),sfx.coin)}/>
         </div>
       </div>
@@ -196,7 +295,7 @@ export default function App(){
         <span className="absolute -bottom-1 text-[11px] font-black text-amber-300">{myTurn&&game.phase==='item'?'🎲 擲骰':game.lastRoll?`${game.lastRoll} 點`:'🎲'}</span>
       </button>
       {/* situational action ribbon */}
-      {needChoice&&<div className="absolute z-30 left-1/2 -translate-x-1/2 bottom-[196px] lg:bottom-[158px] w-[min(640px,94vw)] rpg-parchment rounded-2xl px-3 py-2 max-h-[38dvh] overflow-y-auto thin-scroll">{actionPanel}</div>}
+      {needChoice&&<div className="absolute z-30 left-1/2 -translate-x-1/2 bottom-[198px] lg:bottom-[208px] w-[min(640px,94vw)] rpg-parchment rounded-2xl px-3 py-2 max-h-[34dvh] overflow-y-auto thin-scroll">{actionPanel}</div>}
       {/* fan hand */}
       <div className="absolute z-20 bottom-0 left-1/2 -translate-x-1/2 w-full lg:w-auto max-w-full">
         <div className="text-center text-[11px] font-black text-white drop-shadow-[0_1px_2px_rgba(0,0,0,.8)]">🃏 手牌 {me.hand.length}/6 · 牌庫 {me.deck.length}</div>
@@ -249,8 +348,8 @@ function CardPreview({card,onClose}){
 function CombatModal({game,onClose}){
   const c=game.lastCombat;const atk=cardOf(game,c.attackerUid),def=cardOf(game,c.defenderUid);
   const [step,setStep]=useState(0);const [flipping,setFlipping]=useState(true);
-  useEffect(()=>{setStep(0);setFlipping(true);const t=setTimeout(()=>{setFlipping(false);sfx.flip();},650);return()=>clearTimeout(t);},[c.id]);
-  useEffect(()=>{if(flipping||step>=c.log.length)return;const t=setTimeout(()=>{setStep(step+1);sfx.hit();},650);return()=>clearTimeout(t);},[step,c.id,c.log.length,flipping]);
+  useEffect(()=>{setStep(0);setFlipping(true);const t=setTimeout(()=>{setFlipping(false);sfx.flip();},1150);return()=>clearTimeout(t);},[c.id]);
+  useEffect(()=>{if(flipping||step>=c.log.length)return;const t=setTimeout(()=>{setStep(step+1);sfx.hit();},950);return()=>clearTimeout(t);},[step,c.id,c.log.length,flipping]);
   const cur=c.log[Math.max(0,step-1)]||{attackerHp:c.attackerStats.hp,defenderHp:c.defenderStats.hp};
   const lastHit=step>0?c.log[step-1]:null;
   const bar=(hp,max,color)=><div className="h-3 bg-slate-300 rounded overflow-hidden"><div className="h-full transition-all" style={{width:`${Math.max(0,hp/max*100)}%`,background:color}}/></div>;
