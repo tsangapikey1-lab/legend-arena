@@ -167,8 +167,8 @@ test('regression: aiResolveLanding AI attacks P0 stops at defend, no throw',()=>
   assert.equal(s.pendingDefense.attackerPi,1);
   assert.equal(s.pendingDefense.tileIndex,1);
 });
-test('world assets: 15 webp exist incl v0.3.0 hand-painted set',()=>{
-  for(const f of ['sky_backdrop','center_citadel','avatar_p0','avatar_p1','avatar_p2','avatar_p3','pawn_p0','pawn_p1','pawn_p2','pawn_p3','island_full','castle_overlay','tower_lv1','tower_lv2','tower_lv3'])
+test('world assets: 24 webp exist incl v1.0.0 sculpted stone tiles, battle stage, crest',()=>{
+  for(const f of ['sky_backdrop','center_citadel','avatar_p0','avatar_p1','avatar_p2','avatar_p3','pawn_p0','pawn_p1','pawn_p2','pawn_p3','island_full','castle_overlay','tower_lv1','tower_lv2','tower_lv3','tile_fire','tile_water','tile_forest','tile_wind','tile_start','tile_quiz','tile_supply','battle_stage','crest_emblem'])
     assert.ok(fs.existsSync(new URL(`../public/world/${f}.webp`,import.meta.url)),f);
 });
 test('lastMover/lastPath recorded for pawn hop animation',()=>{
